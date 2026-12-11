@@ -6,9 +6,11 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,23 +19,36 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,6 +57,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -55,8 +73,13 @@ import com.aether.ai.data.prefs.PersonalityStyle
 import com.aether.ai.ui.AetherViewModel
 import com.aether.ai.ui.theme.CosmicColors
 import com.aether.ai.ui.theme.LivingAvatar
-import com.aether.ai.ui.theme.cosmicGlassCard
+import com.aether.ai.ui.theme.refinedCard
 
+private enum class SettingsSheet {
+    NONE, IDENTITY, AI_BRAIN, PERMISSIONS, TRIGGERS, VOICE_PROACTIVE
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     viewModel: AetherViewModel,
@@ -70,416 +93,591 @@ fun SettingsScreen(
     val wakeRunning by viewModel.wakeServiceRunning.collectAsState()
     val lastHeard by viewModel.lastHeardText.collectAsState()
 
-    var nameInput by remember(profile.assistantName) { mutableStateOf(profile.assistantName) }
-    var userNameInput by remember(profile.userName) { mutableStateOf(profile.userName) }
-    var instructionsInput by remember(profile.customInstructions) { mutableStateOf(profile.customInstructions) }
-    var apiKeyInput by remember(profile.activeProvider) { mutableStateOf("") }
-    var chatModelInput by remember(profile.chatModel) { mutableStateOf(profile.chatModel) }
-    var visionModelInput by remember(profile.visionModel) { mutableStateOf(profile.visionModel) }
-    var customBaseUrlInput by remember(profile.customBaseUrl) { mutableStateOf(profile.customBaseUrl) }
-    var wakeWordsInput by remember(profile.customWakeWords) { mutableStateOf(profile.customWakeWords) }
-    var avatarPromptInput by remember { mutableStateOf("") }
+    var activeSheet by remember { mutableStateOf(SettingsSheet.NONE) }
 
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) viewModel.setCustomAvatarFromUri(uri)
     }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier
             .fillMaxSize()
             .background(CosmicColors.Obsidian)
+            .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Text("Assistant Studio & Controls", color = CosmicColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        Text("Studio", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 24.sp)
 
-        // ========== 1. AVATAR, NAME & PERSONALITY STUDIO ==========
-        SectionCard("Identity, Avatar & Feelings") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                LivingAvatar(
-                    avatarUri = profile.avatarUri,
-                    preset = profile.avatarPreset,
-                    mood = emotion.mood,
-                    assistantName = profile.assistantName,
-                    size = 68.dp
-                )
-                Spacer(Modifier.width(14.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                    OutlinedButton(onClick = { avatarPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Upload Avatar Photo", fontSize = 12.sp)
-                    }
-                    OutlinedButton(
-                        onClick = { viewModel.generateAiAvatar(avatarPromptInput) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Generate AI Avatar", fontSize = 12.sp)
-                    }
-                }
-            }
-
-            OutlinedTextField(
-                value = avatarPromptInput,
-                onValueChange = { avatarPromptInput = it },
-                label = { Text("Optional AI Avatar Style Prompt") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+        // ---------- CALM HERO IDENTITY CARD ----------
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .refinedCard(cornerRadius = 20.dp)
+                .clickable { activeSheet = SettingsSheet.IDENTITY }
+                .padding(16.dp)
+        ) {
+            LivingAvatar(
+                avatarUri = profile.avatarUri,
+                preset = profile.avatarPreset,
+                mood = emotion.mood,
+                assistantName = profile.assistantName,
+                size = 62.dp
             )
-
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AvatarPreset.entries.forEach { preset ->
-                    FilterChip(
-                        selected = profile.avatarUri.isBlank() && profile.avatarPreset == preset,
-                        onClick = { viewModel.updateAvatarPreset(preset) },
-                        label = { Text(preset.displayName, fontSize = 11.sp) }
-                    )
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = { nameInput = it },
-                    label = { Text("Assistant Name") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(profile.assistantName, color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Text(
+                    "${profile.personalityStyle.displayName} • ${emotion.mood.displayName}",
+                    color = CosmicColors.TextSecondary,
+                    fontSize = 12.5.sp
                 )
-                OutlinedTextField(
-                    value = userNameInput,
-                    onValueChange = { userNameInput = it },
-                    label = { Text("Your Name") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
+                Spacer(Modifier.height(4.dp))
+                Text("Customize avatar, name & persona", color = CosmicColors.AccentIris, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
-
-            Text("Personality Mode (Muse / Grok / Dot / Pro)", color = CosmicColors.TextSecondary, fontSize = 12.sp)
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PersonalityStyle.entries.forEach { style ->
-                    FilterChip(
-                        selected = profile.personalityStyle == style,
-                        onClick = { viewModel.updatePersonality(style) },
-                        label = { Text(style.displayName, fontSize = 11.sp) }
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = instructionsInput,
-                onValueChange = { instructionsInput = it },
-                label = { Text("Custom Directives (Obedience, Respect & Tone)") },
-                maxLines = 4,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Button(
-                onClick = {
-                    viewModel.updateProfile {
-                        it.copy(
-                            assistantName = nameInput.trim().ifBlank { "Aether" },
-                            userName = userNameInput.trim().ifBlank { "Friend" },
-                            customInstructions = instructionsInput.trim()
-                        )
-                    }
-                    viewModel.showToast("Saved assistant identity!")
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Save Name & Persona") }
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = CosmicColors.TextMuted)
         }
 
-        // ========== 2. PERMISSION & SAFETY POLICY (STRICT PHONE-CONTROL LOCK) ==========
-        SectionCard("Permissions & Approval Policy") {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+        // ---------- CLEAN GROUPED SETTINGS LIST ----------
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .refinedCard(cornerRadius = 20.dp)
+        ) {
+            SettingsMenuRow(
+                icon = Icons.Rounded.Memory,
+                iconTint = CosmicColors.AccentIris,
+                title = "AI Brain & Models",
+                subtitle = "${profile.activeProvider.displayName} • ${profile.chatModel}",
+                onClick = { activeSheet = SettingsSheet.AI_BRAIN }
+            )
+            HorizontalDivider(color = CosmicColors.GlassBorder, modifier = Modifier.padding(start = 58.dp))
+
+            SettingsMenuRow(
+                icon = Icons.Rounded.Shield,
+                iconTint = CosmicColors.AccentAmber,
+                title = "Permissions & Safety",
+                subtitle = "In-app: ${profile.inAppApprovalMode.label} • Phone control always gated",
+                onClick = { activeSheet = SettingsSheet.PERMISSIONS }
+            )
+            HorizontalDivider(color = CosmicColors.GlassBorder, modifier = Modifier.padding(start = 58.dp))
+
+            SettingsMenuRow(
+                icon = Icons.Rounded.TouchApp,
+                iconTint = CosmicColors.AccentMint,
+                title = "Phone Control, Wake & Gestures",
+                subtitle = buildString {
+                    append(if (wakeRunning) "Wake active" else "Wake off")
+                    append(" • ")
+                    append(if (accConnected) "Phone control ready" else "Setup accessibility")
+                },
+                onClick = { activeSheet = SettingsSheet.TRIGGERS }
+            )
+            HorizontalDivider(color = CosmicColors.GlassBorder, modifier = Modifier.padding(start = 58.dp))
+
+            SettingsMenuRow(
+                icon = Icons.Rounded.RecordVoiceOver,
+                iconTint = CosmicColors.AccentSky,
+                title = "Voice & Proactive Messages",
+                subtitle = if (profile.proactiveCheckInEnabled) "Checks in every ${profile.proactiveIntervalHours}h" else "Proactive check-ins paused",
+                onClick = { activeSheet = SettingsSheet.VOICE_PROACTIVE }
+            )
+            HorizontalDivider(color = CosmicColors.GlassBorder, modifier = Modifier.padding(start = 58.dp))
+
+            SettingsMenuRow(
+                icon = Icons.Rounded.Face,
+                iconTint = CosmicColors.Pearl,
+                title = "Identity, Avatar & Rules",
+                subtitle = "Calls you ${profile.userName}",
+                onClick = { activeSheet = SettingsSheet.IDENTITY }
+            )
+        }
+
+        // Subtle live status footer
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            StatusChipPill("Accessibility", accConnected, Modifier.weight(1f)) {
+                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            StatusChipPill("Overlay Orb", Settings.canDrawOverlays(context), Modifier.weight(1f)) {
+                context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+    }
+
+    // ==================== FOCUSED MODAL BOTTOM SHEETS ====================
+
+    if (activeSheet == SettingsSheet.IDENTITY) {
+        var nameInput by remember(profile.assistantName) { mutableStateOf(profile.assistantName) }
+        var userNameInput by remember(profile.userName) { mutableStateOf(profile.userName) }
+        var instructionsInput by remember(profile.customInstructions) { mutableStateOf(profile.customInstructions) }
+        var avatarPrompt by remember { mutableStateOf("") }
+
+        ModalBottomSheet(
+            onDismissRequest = { activeSheet = SettingsSheet.NONE },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = CosmicColors.DeepSpace
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .cosmicGlassCard(cornerRadius = 12.dp, borderColor = CosmicColors.SolarAmber)
-                    .padding(10.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
             ) {
-                Icon(Icons.Default.Shield, contentDescription = null, tint = CosmicColors.SolarAmber, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Phone Control Safety Lock: Controlling your phone ALWAYS requires your explicit approval — even when In-App Mode is set to No Approval or Few Approval.",
-                    color = CosmicColors.SolarAmber,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+                Text("Identity & Avatar", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
 
-            InAppApprovalMode.entries.forEach { mode ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LivingAvatar(profile.avatarUri, profile.avatarPreset, emotion.mood, profile.assistantName, size = 60.dp)
+                    OutlinedButton(onClick = { avatarPicker.launch("image/*") }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Photo", fontSize = 13.sp, color = CosmicColors.TextPrimary)
+                    }
+                    OutlinedButton(onClick = { viewModel.generateAiAvatar(avatarPrompt) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("AI Avatar", fontSize = 13.sp, color = CosmicColors.TextPrimary)
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    AvatarPreset.entries.forEach { preset ->
+                        MinimalPill(preset.displayName, profile.avatarUri.isBlank() && profile.avatarPreset == preset) {
+                            viewModel.updateAvatarPreset(preset)
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        label = { Text("Assistant Name") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = userNameInput,
+                        onValueChange = { userNameInput = it },
+                        label = { Text("Your Name") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Text("Personality Style", color = CosmicColors.TextSecondary, fontSize = 12.5.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    PersonalityStyle.entries.forEach { style ->
+                        MinimalPill(style.displayName, profile.personalityStyle == style) { viewModel.updatePersonality(style) }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = instructionsInput,
+                    onValueChange = { instructionsInput = it },
+                    label = { Text("Standing Rules & Tone") },
+                    minLines = 3,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Button(
+                    onClick = {
+                        viewModel.updateProfile {
+                            it.copy(
+                                assistantName = nameInput.trim().ifBlank { "Aether" },
+                                userName = userNameInput.trim().ifBlank { "Friend" },
+                                customInstructions = instructionsInput.trim()
+                            )
+                        }
+                        viewModel.showToast("Saved identity")
+                        activeSheet = SettingsSheet.NONE
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CosmicColors.Pearl, contentColor = CosmicColors.Obsidian),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) { Text("Save Changes", fontWeight = FontWeight.SemiBold) }
+
+                Spacer(Modifier.height(22.dp))
+            }
+        }
+    }
+
+    if (activeSheet == SettingsSheet.AI_BRAIN) {
+        var apiKeyInput by remember(profile.activeProvider) { mutableStateOf("") }
+        var chatModelInput by remember(profile.chatModel) { mutableStateOf(profile.chatModel) }
+        var visionModelInput by remember(profile.visionModel) { mutableStateOf(profile.visionModel) }
+        var customBaseUrlInput by remember(profile.customBaseUrl) { mutableStateOf(profile.customBaseUrl) }
+
+        ModalBottomSheet(
+            onDismissRequest = { activeSheet = SettingsSheet.NONE },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = CosmicColors.DeepSpace
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
+            ) {
+                Text("AI Brain & Image Engine", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    AiProvider.entries.forEach { p ->
+                        MinimalPill(p.displayName, profile.activeProvider == p) {
+                            viewModel.updateProfile {
+                                it.copy(activeProvider = p, chatModel = p.defaultChatModel, visionModel = p.defaultVisionModel)
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    "Saved key: ${viewModel.getMaskedKeyHint(profile.activeProvider)}",
+                    color = CosmicColors.TextSecondary,
+                    fontSize = 12.5.sp
+                )
+
+                OutlinedTextField(
+                    value = apiKeyInput,
+                    onValueChange = { apiKeyInput = it },
+                    label = { Text("${profile.activeProvider.displayName} API Key") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (profile.activeProvider == AiProvider.CUSTOM_OPENAI) {
+                    OutlinedTextField(
+                        value = customBaseUrlInput,
+                        onValueChange = { customBaseUrlInput = it },
+                        label = { Text("Base URL (Ollama / LM Studio)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = chatModelInput,
+                        onValueChange = { chatModelInput = it },
+                        label = { Text("Chat Model") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = visionModelInput,
+                        onValueChange = { visionModelInput = it },
+                        label = { Text("Vision Model") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Text("Image Generator", color = CosmicColors.TextSecondary, fontSize = 12.5.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    ImageProvider.entries.forEach { ip ->
+                        MinimalPill(ip.displayName, profile.imageProvider == ip) { viewModel.updateImageProvider(ip) }
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        if (apiKeyInput.isNotBlank()) viewModel.saveProviderApiKey(profile.activeProvider, apiKeyInput)
+                        viewModel.updateProfile {
+                            it.copy(
+                                chatModel = chatModelInput.trim(),
+                                visionModel = visionModelInput.trim(),
+                                customBaseUrl = customBaseUrlInput.trim()
+                            )
+                        }
+                        viewModel.showToast("AI Brain updated")
+                        activeSheet = SettingsSheet.NONE
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CosmicColors.Pearl, contentColor = CosmicColors.Obsidian),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) { Text("Save AI Settings", fontWeight = FontWeight.SemiBold) }
+
+                Spacer(Modifier.height(22.dp))
+            }
+        }
+    }
+
+    if (activeSheet == SettingsSheet.PERMISSIONS) {
+        ModalBottomSheet(
+            onDismissRequest = { activeSheet = SettingsSheet.NONE },
+            containerColor = CosmicColors.DeepSpace
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
+            ) {
+                Text("Permissions & Safety", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { viewModel.updateApprovalMode(mode) }
-                        .padding(vertical = 4.dp)
+                        .refinedCard(cornerRadius = 14.dp, borderColor = CosmicColors.AccentAmber.copy(alpha = 0.45f))
+                        .padding(12.dp)
                 ) {
-                    RadioButton(
-                        selected = profile.inAppApprovalMode == mode,
-                        onClick = { viewModel.updateApprovalMode(mode) }
+                    Icon(Icons.Rounded.Shield, contentDescription = null, tint = CosmicColors.AccentAmber, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "Phone control ALWAYS requires your explicit approval — No Approval and Few Approval apply strictly to in-app work.",
+                        color = CosmicColors.TextPrimary,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp
                     )
-                    Column {
-                        Text(mode.label, color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text(mode.description, color = CosmicColors.TextSecondary, fontSize = 11.5.sp)
+                }
+
+                InAppApprovalMode.entries.forEach { mode ->
+                    val selected = profile.inAppApprovalMode == mode
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .refinedCard(
+                                cornerRadius = 14.dp,
+                                borderColor = if (selected) CosmicColors.Pearl.copy(alpha = 0.55f) else CosmicColors.GlassBorder
+                            )
+                            .clickable { viewModel.updateApprovalMode(mode) }
+                            .padding(12.dp)
+                    ) {
+                        RadioButton(selected = selected, onClick = { viewModel.updateApprovalMode(mode) })
+                        Spacer(Modifier.width(6.dp))
+                        Column {
+                            Text(mode.label, color = CosmicColors.TextPrimary, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
+                            Text(mode.description, color = CosmicColors.TextSecondary, fontSize = 12.sp, lineHeight = 17.sp)
+                        }
                     }
                 }
+                Spacer(Modifier.height(22.dp))
             }
         }
+    }
 
-        // ========== 3. AI BRAIN & MULTI-PROVIDER BYOK ==========
-        SectionCard("AI Brain, Vision & Image Providers") {
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AiProvider.entries.forEach { p ->
-                    FilterChip(
-                        selected = profile.activeProvider == p,
-                        onClick = {
-                            viewModel.updateProfile {
-                                it.copy(
-                                    activeProvider = p,
-                                    chatModel = p.defaultChatModel,
-                                    visionModel = p.defaultVisionModel
-                                )
-                            }
-                        },
-                        label = { Text(p.displayName, fontSize = 11.sp) }
-                    )
-                }
-            }
+    if (activeSheet == SettingsSheet.TRIGGERS) {
+        var wakeWordsInput by remember(profile.customWakeWords) { mutableStateOf(profile.customWakeWords) }
+        val canOverlay = Settings.canDrawOverlays(context)
 
-            Text(
-                "Current ${profile.activeProvider.displayName} Key: ${viewModel.getMaskedKeyHint(profile.activeProvider)}",
-                color = CosmicColors.StarlightCyan,
-                fontSize = 12.sp
-            )
+        ModalBottomSheet(
+            onDismissRequest = { activeSheet = SettingsSheet.NONE },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = CosmicColors.DeepSpace
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
+            ) {
+                Text("Phone Control, Wake & Gestures", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
 
-            OutlinedTextField(
-                value = apiKeyInput,
-                onValueChange = { apiKeyInput = it },
-                label = { Text("Paste ${profile.activeProvider.displayName} API Key (Encrypted)") },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (profile.activeProvider == AiProvider.CUSTOM_OPENAI) {
-                OutlinedTextField(
-                    value = customBaseUrlInput,
-                    onValueChange = { customBaseUrlInput = it },
-                    label = { Text("Custom OpenAI-Compatible Base URL (Ollama / LM Studio)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = chatModelInput,
-                    onValueChange = { chatModelInput = it },
-                    label = { Text("Chat Model") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = visionModelInput,
-                    onValueChange = { visionModelInput = it },
-                    label = { Text("Vision Model") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Button(
-                onClick = {
-                    if (apiKeyInput.isNotBlank()) {
-                        viewModel.saveProviderApiKey(profile.activeProvider, apiKeyInput)
-                        apiKeyInput = ""
-                    }
-                    viewModel.updateProfile {
-                        it.copy(
-                            chatModel = chatModelInput.trim(),
-                            visionModel = visionModelInput.trim(),
-                            customBaseUrl = customBaseUrlInput.trim()
-                        )
-                    }
-                    viewModel.showToast("Updated AI Brain configuration!")
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Save AI Provider & Models") }
-
-            Text("Image Generation Provider", color = CosmicColors.TextSecondary, fontSize = 12.sp)
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ImageProvider.entries.forEach { ip ->
-                    FilterChip(
-                        selected = profile.imageProvider == ip,
-                        onClick = { viewModel.updateImageProvider(ip) },
-                        label = { Text(ip.displayName, fontSize = 11.sp) }
-                    )
-                }
-            }
-        }
-
-        // ========== 4. WAKE WORD ("ANY WORD"), GESTURES & PHONE CONTROL ==========
-        SectionCard("Wake Word, Any-Gesture & Phone Control") {
-            ToggleRow(
-                title = "Always-On Wake & Gesture Listener",
-                subtitle = if (wakeRunning) "Active • Last heard: ${lastHeard.ifBlank { "Ready" }}" else "Start background voice + gesture wake service",
-                checked = wakeRunning,
-                onCheckedChange = { enabled ->
+                CleanToggleRow(
+                    title = "Always-On Wake & Gesture Service",
+                    subtitle = if (wakeRunning) "Listening • ${lastHeard.ifBlank { "Ready" }}" else "Start background wake & gesture listener",
+                    checked = wakeRunning
+                ) { enabled ->
                     if (enabled) onRequestMicPermission()
                     viewModel.setWakeAndGestureServiceRunning(context, enabled)
                 }
-            )
-            ToggleRow(
-                title = "Wake on ANY Spoken Word",
-                subtitle = "Respond immediately whenever you speak any word (turn off to use specific wake phrases below)",
-                checked = profile.wakeOnAnyWord,
-                onCheckedChange = { v -> viewModel.updateProfile { it.copy(wakeOnAnyWord = v) } }
-            )
-            if (!profile.wakeOnAnyWord) {
-                OutlinedTextField(
-                    value = wakeWordsInput,
-                    onValueChange = {
-                        wakeWordsInput = it
-                        viewModel.updateProfile { p -> p.copy(customWakeWords = it) }
-                    },
-                    label = { Text("Custom Wake Words (comma-separated)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            ToggleRow(
-                title = "Shake-to-Wake Gesture",
-                subtitle = "Shake your phone anywhere to summon ${profile.assistantName}",
-                checked = profile.gestureShakeEnabled,
-                onCheckedChange = { v -> viewModel.updateProfile { it.copy(gestureShakeEnabled = v) } }
-            )
-            ToggleRow(
-                title = "Hand-Wave Proximity Gesture",
-                subtitle = "Double-wave hand over top sensor to wake ${profile.assistantName}",
-                checked = profile.gestureProximityWaveEnabled,
-                onCheckedChange = { v -> viewModel.updateProfile { it.copy(gestureProximityWaveEnabled = v) } }
-            )
-            ToggleRow(
-                title = "Flip / Twist Gesture",
-                subtitle = "Flip phone face-down and back up to wake",
-                checked = profile.gestureFlipEnabled,
-                onCheckedChange = { v -> viewModel.updateProfile { it.copy(gestureFlipEnabled = v) } }
-            )
 
-            val canOverlay = Settings.canDrawOverlays(context)
-            ToggleRow(
-                title = "Floating Cosmic Orb & Edge Swipe Overlay",
-                subtitle = if (canOverlay) "Tap or swipe orb from any app + shows Phone Control approvals over other apps" else "Tap 'Grant Overlay Permission' below first",
-                checked = profile.floatingOrbEnabled,
-                onCheckedChange = { enable ->
+                CleanToggleRow(
+                    title = "Wake on Any Spoken Word",
+                    subtitle = "Respond immediately to any spoken word",
+                    checked = profile.wakeOnAnyWord
+                ) { v -> viewModel.updateProfile { it.copy(wakeOnAnyWord = v) } }
+
+                if (!profile.wakeOnAnyWord) {
+                    OutlinedTextField(
+                        value = wakeWordsInput,
+                        onValueChange = {
+                            wakeWordsInput = it
+                            viewModel.updateProfile { p -> p.copy(customWakeWords = it) }
+                        },
+                        label = { Text("Custom Wake Phrases (comma-separated)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                CleanToggleRow("Shake-to-Wake", "Shake phone anywhere to summon ${profile.assistantName}", profile.gestureShakeEnabled) { v ->
+                    viewModel.updateProfile { it.copy(gestureShakeEnabled = v) }
+                }
+                CleanToggleRow("Hand-Wave Proximity", "Double-wave hand over top sensor", profile.gestureProximityWaveEnabled) { v ->
+                    viewModel.updateProfile { it.copy(gestureProximityWaveEnabled = v) }
+                }
+                CleanToggleRow("Flip Gesture", "Flip phone face-down and back up", profile.gestureFlipEnabled) { v ->
+                    viewModel.updateProfile { it.copy(gestureFlipEnabled = v) }
+                }
+                CleanToggleRow(
+                    title = "Floating Cosmic Orb & Approval Overlay",
+                    subtitle = "Tap or swipe orb over any app + floating Phone Control approvals",
+                    checked = profile.floatingOrbEnabled
+                ) { enable ->
                     if (enable && !Settings.canDrawOverlays(context)) {
-                        context.startActivity(
-                            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
-                        )
+                        context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
                     } else {
                         viewModel.setFloatingOrbRunning(context, enable)
                     }
                 }
-            )
 
-            Spacer(Modifier.height(4.dp))
-            Text("Android System Permissions for Phone Control:", color = CosmicColors.StarlightCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                HorizontalDivider(color = CosmicColors.GlassBorder)
+                Text("System Permissions", color = CosmicColors.TextSecondary, fontSize = 12.5.sp)
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(if (accConnected) "✓ Accessibility ON" else "Enable Accessibility", fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    StatusChipPill("Accessibility", accConnected, Modifier.weight(1f)) {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }
+                    StatusChipPill("Overlay", canOverlay, Modifier.weight(1f)) {
+                        context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+                    }
                 }
-                OutlinedButton(
-                    onClick = {
-                        context.startActivity(
-                            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
-                        )
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(if (canOverlay) "✓ Overlay ON" else "Grant Overlay", fontSize = 11.sp)
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(if (notifConnected) "✓ Notif Access ON" else "Notif Reader", fontSize = 11.sp)
-                }
-                OutlinedButton(
-                    onClick = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    StatusChipPill("Notifications", notifConnected, Modifier.weight(1f)) {
+                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    }
+                    StatusChipPill("Unrestricted BG", true, Modifier.weight(1f)) {
                         runCatching {
                             context.startActivity(
                                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
                             )
                         }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Unrestricted BG", fontSize = 11.sp)
+                    }
                 }
+                Spacer(Modifier.height(22.dp))
             }
         }
+    }
 
-        // ========== 5. VOICE & PROACTIVE SELF-MESSAGING ==========
-        SectionCard("Voice & Proactive Companion Check-ins") {
-            ToggleRow(
-                title = "Speak Replies Aloud (Emotion-Modulated TTS)",
-                subtitle = "Voice tone adapts softly to ${profile.assistantName}'s mood",
-                checked = profile.voiceReplyEnabled,
-                onCheckedChange = { v -> viewModel.updateProfile { it.copy(voiceReplyEnabled = v) } }
-            )
-            Text("Voice Pitch: ${String.format("%.2f", profile.ttsPitch)}", color = CosmicColors.TextSecondary, fontSize = 12.sp)
-            Slider(
-                value = profile.ttsPitch,
-                onValueChange = { v -> viewModel.updateProfile { it.copy(ttsPitch = v) } },
-                valueRange = 0.7f..1.4f
-            )
-            Text("Voice Speed: ${String.format("%.2f", profile.ttsSpeechRate)}", color = CosmicColors.TextSecondary, fontSize = 12.sp)
-            Slider(
-                value = profile.ttsSpeechRate,
-                onValueChange = { v -> viewModel.updateProfile { it.copy(ttsSpeechRate = v) } },
-                valueRange = 0.7f..1.4f
-            )
-            ToggleRow(
-                title = "Proactive Self-Messaging (Muse / Dot Style)",
-                subtitle = "Let ${profile.assistantName} check in and message you itself every ${profile.proactiveIntervalHours}h",
-                checked = profile.proactiveCheckInEnabled,
-                onCheckedChange = { v -> viewModel.updateProfile { it.copy(proactiveCheckInEnabled = v) } }
-            )
-            OutlinedButton(onClick = { viewModel.triggerProactiveCheckInNow() }, modifier = Modifier.fillMaxWidth()) {
-                Text("Test Proactive Companion Check-in Now")
+    if (activeSheet == SettingsSheet.VOICE_PROACTIVE) {
+        ModalBottomSheet(
+            onDismissRequest = { activeSheet = SettingsSheet.NONE },
+            containerColor = CosmicColors.DeepSpace
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
+            ) {
+                Text("Voice & Proactive Messages", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+
+                CleanToggleRow(
+                    title = "Speak Replies Aloud",
+                    subtitle = "Tone softly adapts to ${profile.assistantName}'s mood",
+                    checked = profile.voiceReplyEnabled
+                ) { v -> viewModel.updateProfile { it.copy(voiceReplyEnabled = v) } }
+
+                Text("Pitch: ${String.format("%.2f", profile.ttsPitch)}", color = CosmicColors.TextSecondary, fontSize = 12.5.sp)
+                Slider(value = profile.ttsPitch, onValueChange = { v -> viewModel.updateProfile { it.copy(ttsPitch = v) } }, valueRange = 0.7f..1.4f)
+
+                Text("Speed: ${String.format("%.2f", profile.ttsSpeechRate)}", color = CosmicColors.TextSecondary, fontSize = 12.5.sp)
+                Slider(value = profile.ttsSpeechRate, onValueChange = { v -> viewModel.updateProfile { it.copy(ttsSpeechRate = v) } }, valueRange = 0.7f..1.4f)
+
+                HorizontalDivider(color = CosmicColors.GlassBorder)
+
+                CleanToggleRow(
+                    title = "Proactive Self-Messaging",
+                    subtitle = "Let ${profile.assistantName} check in every ${profile.proactiveIntervalHours}h",
+                    checked = profile.proactiveCheckInEnabled
+                ) { v -> viewModel.updateProfile { it.copy(proactiveCheckInEnabled = v) } }
+
+                OutlinedButton(
+                    onClick = { viewModel.triggerProactiveCheckInNow() },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) {
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(16.dp), tint = CosmicColors.TextPrimary)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Test Check-in Now", color = CosmicColors.TextPrimary)
+                }
+                Spacer(Modifier.height(22.dp))
             }
         }
-
-        Spacer(Modifier.height(16.dp))
     }
 }
 
 @Composable
-private fun SectionCard(title: String, content: @Composable () -> Unit) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+private fun SettingsMenuRow(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .cosmicGlassCard(cornerRadius = 18.dp)
-            .padding(14.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
     ) {
-        Text(title, color = CosmicColors.StarlightCyan, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        content()
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(iconTint.copy(alpha = 0.14f))
+        ) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = CosmicColors.TextPrimary, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+            Text(subtitle, color = CosmicColors.TextSecondary, fontSize = 12.sp)
+        }
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = CosmicColors.TextMuted, modifier = Modifier.size(20.dp))
     }
 }
 
 @Composable
-private fun ToggleRow(
+private fun StatusChipPill(label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .refinedCard(cornerRadius = 14.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(if (active) CosmicColors.AccentMint else CosmicColors.TextMuted)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(label, color = CosmicColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun CleanToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -487,10 +685,10 @@ private fun ToggleRow(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = CosmicColors.TextPrimary, fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
-            Text(subtitle, color = CosmicColors.TextSecondary, fontSize = 11.5.sp)
+            Text(title, color = CosmicColors.TextPrimary, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            Text(subtitle, color = CosmicColors.TextSecondary, fontSize = 12.sp)
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(10.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

@@ -2,26 +2,37 @@ package com.aether.ai
 
 import android.Manifest
 import android.content.Intent
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.rounded.AutoAwesomeMosaic
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -30,20 +41,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aether.ai.ui.AetherViewModel
 import com.aether.ai.ui.screens.BrowserScreen
 import com.aether.ai.ui.screens.ChatScreen
-import com.aether.ai.ui.screens.ConnectorsScreen
-import com.aether.ai.ui.screens.MemoryScreen
+import com.aether.ai.ui.screens.HubScreen
 import com.aether.ai.ui.screens.SettingsScreen
-import com.aether.ai.ui.screens.TasksScreen
 import com.aether.ai.ui.theme.AetherTheme
 import com.aether.ai.ui.theme.CosmicColors
 
-private data class NavTab(val label: String, val icon: ImageVector)
+private data class DockTab(val label: String, val icon: ImageVector)
 
 class MainActivity : ComponentActivity() {
 
@@ -54,6 +66,10 @@ class MainActivity : ComponentActivity() {
     ) { _ -> }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
         super.onCreate(savedInstanceState)
 
         requestInitialPermissions()
@@ -74,12 +90,10 @@ class MainActivity : ComponentActivity() {
 
                 val tabs = remember {
                     listOf(
-                        NavTab("Chat", Icons.Default.ChatBubble),
-                        NavTab("Browser", Icons.Default.Language),
-                        NavTab("Memory", Icons.Default.Psychology),
-                        NavTab("Tasks", Icons.Default.Schedule),
-                        NavTab("Apps", Icons.Default.Apps),
-                        NavTab("Studio", Icons.Default.Tune)
+                        DockTab("Chat", Icons.Rounded.ChatBubbleOutline),
+                        DockTab("Browser", Icons.Rounded.Language),
+                        DockTab("Hub", Icons.Rounded.AutoAwesomeMosaic),
+                        DockTab("Studio", Icons.Rounded.Tune)
                     )
                 }
 
@@ -87,35 +101,61 @@ class MainActivity : ComponentActivity() {
                     containerColor = CosmicColors.Obsidian,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
-                        NavigationBar(
-                            containerColor = CosmicColors.DeepSpace,
-                            contentColor = CosmicColors.TextPrimary
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(CosmicColors.Obsidian)
+                                .navigationBarsPadding()
                         ) {
-                            tabs.forEachIndexed { idx, tab ->
-                                NavigationBarItem(
-                                    selected = selectedTab == idx,
-                                    onClick = { viewModel.selectTab(idx) },
-                                    icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                    label = { Text(tab.label, fontSize = 10.sp) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = CosmicColors.StarlightCyan,
-                                        selectedTextColor = CosmicColors.StarlightCyan,
-                                        indicatorColor = CosmicColors.NebulaViolet.copy(alpha = 0.28f),
-                                        unselectedIconColor = CosmicColors.TextMuted,
-                                        unselectedTextColor = CosmicColors.TextMuted
-                                    )
-                                )
+                            HorizontalDivider(color = CosmicColors.GlassBorder, thickness = 0.5.dp)
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceAround,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                tabs.forEachIndexed { idx, tab ->
+                                    val selected = selectedTab == idx
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) { viewModel.selectTab(idx) }
+                                            .padding(vertical = 4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = tab.label,
+                                            tint = if (selected) CosmicColors.Pearl else CosmicColors.TextMuted,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        Spacer(Modifier.height(3.dp))
+                                        Text(
+                                            text = tab.label,
+                                            color = if (selected) CosmicColors.Pearl else CosmicColors.TextMuted,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 ) { innerPadding ->
-                    Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = innerPadding.calculateBottomPadding())
+                            .imePadding()
+                    ) {
                         when (selectedTab) {
                             0 -> ChatScreen(viewModel)
                             1 -> BrowserScreen(viewModel)
-                            2 -> MemoryScreen(viewModel)
-                            3 -> TasksScreen(viewModel)
-                            4 -> ConnectorsScreen(viewModel)
+                            2 -> HubScreen(viewModel)
                             else -> SettingsScreen(
                                 viewModel = viewModel,
                                 onRequestMicPermission = {
@@ -138,7 +178,6 @@ class MainActivity : ComponentActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
 
-        // Handle OAuth2 PKCE redirect (aetherai://oauth/google)
         intent.data?.let { uri ->
             if (uri.scheme == "aetherai" && uri.host == "oauth") {
                 viewModel.handleOAuthCallback(uri)
@@ -146,18 +185,16 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Open specific tab or thread from notification
         when (intent.getStringExtra("open_tab")) {
             "browser" -> viewModel.selectTab(1)
-            "memory" -> viewModel.selectTab(2)
-            "tasks" -> viewModel.selectTab(3)
+            "memory", "tasks", "hub" -> viewModel.selectTab(2)
+            "studio", "settings" -> viewModel.selectTab(3)
         }
         intent.getStringExtra("open_thread_id")?.let { tid ->
             viewModel.selectTab(0)
             viewModel.selectThread(tid)
         }
 
-        // Handle Wake Word / Any-Gesture / Floating Orb / Quick Tile / Assist triggers
         val voicePrompt = intent.getStringExtra("voice_prompt")
         val autoListen = intent.getBooleanExtra("auto_listen", false)
         val isAssist = intent.action == Intent.ACTION_ASSIST

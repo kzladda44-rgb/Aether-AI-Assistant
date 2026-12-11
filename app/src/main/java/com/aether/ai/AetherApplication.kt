@@ -69,30 +69,8 @@ class AetherApplication : Application() {
         container = AppContainer(this)
 
         appScope.launch {
-            val main = container.memoryManager.ensureMainChatExists()
+            container.memoryManager.ensureMainChatExists()
             container.db.connectorDao().insertDefaults(ExtendedConnectors.defaultConnectorCatalog())
-
-            val existingMessages = container.db.chatDao().getRecentMessages(main.id, 1)
-            if (existingMessages.isEmpty()) {
-                val profile = container.profileStore.profile.value
-                container.db.chatDao().insertMessage(
-                    ChatMessageEntity(
-                        threadId = main.id,
-                        role = "assistant",
-                        content = "Hey ${profile.userName} ✦ I'm ${profile.assistantName} — your personal AI companion living natively right on your phone.\n\n" +
-                            "Everything we share across **Main Chat** and any topic chats you create flows into one **Single Memory Pool**, so I always remember you.\n\n" +
-                            "Here's what I can do for you:\n" +
-                            "• **Browse visually** (Desktop & Mobile) in foreground or background\n" +
-                            "• **Control your phone** (always asking your explicit approval first)\n" +
-                            "• **Wake up** on any word, custom wake phrase, shake, hand-wave, or floating orb\n" +
-                            "• **Schedule autonomous work** and message you myself when something matters\n" +
-                            "• **Create images & files**, read your uploaded files, and connect **Gmail, Drive, Sheets, Calendar, GitHub, Notion, Slack, Discord, Telegram & Custom MCP**\n\n" +
-                            "Head to **Settings → AI Brain** to drop in your API key (Gemini, OpenAI, Grok, Claude, OpenRouter, or Ollama), customize my name & avatar, and let's begin!",
-                        emotionTag = "WARM_JOY",
-                        isProactive = true
-                    )
-                )
-            }
 
             val profile = container.profileStore.profile.value
             container.scheduler.configureProactiveCheckIns(

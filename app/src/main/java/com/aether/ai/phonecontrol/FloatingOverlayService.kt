@@ -77,18 +77,18 @@ class FloatingOverlayService : Service() {
         val sizePx = (52 * density).toInt()
 
         val orb = TextView(this).apply {
-            text = "✦"
+            text = "○"
             textSize = 20f
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor("#FFF5F5F7"))
             gravity = Gravity.CENTER
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#CC7C5CFF"), Color.parseColor("#CC38E4FF"))
+                intArrayOf(Color.parseColor("#E616161E"), Color.parseColor("#E6242236"))
             ).apply {
                 shape = GradientDrawable.OVAL
-                setStroke((1.5f * density).toInt(), Color.parseColor("#AAFFFFFF"))
+                setStroke((1.2f * density).toInt(), Color.parseColor("#55FFFFFF"))
             }
-            elevation = 14f
+            elevation = 16f
         }
 
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -171,38 +171,38 @@ class FloatingOverlayService : Service() {
         if (!Settings.canDrawOverlays(this)) return
 
         val density = resources.displayMetrics.density
-        val pad = (14 * density).toInt()
+        val pad = (16 * density).toInt()
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F010162B"))
-                cornerRadius = 18 * density
+                setColor(Color.parseColor("#F5121217"))
+                cornerRadius = 20 * density
                 setStroke(
-                    (2 * density).toInt(),
-                    Color.parseColor(if (approval.isPhoneControl) "#FFFFB84D" else "#FF7C5CFF")
+                    (1 * density).toInt(),
+                    Color.parseColor(if (approval.isPhoneControl) "#88FBBF24" else "#44FFFFFF")
                 )
             }
         }
 
         val badge = TextView(this).apply {
-            text = if (approval.isPhoneControl) "🛡 PHONE CONTROL APPROVAL REQUIRED" else "✦ ACTION APPROVAL REQUIRED"
-            textSize = 12f
-            setTextColor(Color.parseColor(if (approval.isPhoneControl) "#FFFFB84D" else "#FF38E4FF"))
+            text = if (approval.isPhoneControl) "PHONE CONTROL APPROVAL" else "ACTION APPROVAL"
+            textSize = 11f
+            setTextColor(Color.parseColor(if (approval.isPhoneControl) "#FFFBBF24" else "#FF8E7CFF"))
         }
 
         val titleView = TextView(this).apply {
             text = approval.title
             textSize = 15f
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor("#FFF4F4F6"))
             setPadding(0, (6 * density).toInt(), 0, (4 * density).toInt())
         }
 
         val detailView = TextView(this).apply {
             text = approval.details
             textSize = 13f
-            setTextColor(Color.parseColor("#CCD4E6"))
+            setTextColor(Color.parseColor("#FF9A9AA8"))
             setPadding(0, 0, 0, (12 * density).toInt())
         }
 
@@ -213,15 +213,15 @@ class FloatingOverlayService : Service() {
 
         val denyBtn = Button(this).apply {
             text = "Deny"
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#FF4B4F6B"))
+            setTextColor(Color.parseColor("#FFF4F4F6"))
+            setBackgroundColor(Color.parseColor("#FF22222C"))
             setOnClickListener { ApprovalQueueManager.resolve(approval.id, false) }
         }
 
         val approveBtn = Button(this).apply {
             text = "Approve"
-            setTextColor(Color.BLACK)
-            setBackgroundColor(Color.parseColor(if (approval.isPhoneControl) "#FFFFB84D" else "#FF38E4FF"))
+            setTextColor(Color.parseColor("#FF09090B"))
+            setBackgroundColor(Color.parseColor(if (approval.isPhoneControl) "#FFFBBF24" else "#FFF5F5F7"))
             setOnClickListener { ApprovalQueueManager.resolve(approval.id, true) }
         }
 
