@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="aether_workspace" path="workspace/" />
+    <files-path name="aether_images" path="generated_images/" />
+    <files-path name="aether_snapshots" path="browser_snapshots/" />
+    <files-path name="aether_uploads" path="uploads/" />
+    <cache-path name="aether_cache" path="." />
+</paths>

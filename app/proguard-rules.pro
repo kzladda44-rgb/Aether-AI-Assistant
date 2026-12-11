@@ -1,0 +1,3 @@
+-keep class com.aether.ai.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
