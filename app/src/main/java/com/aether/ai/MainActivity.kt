@@ -47,10 +47,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aether.ai.core.security.SecureVault
 import com.aether.ai.ui.AetherViewModel
 import com.aether.ai.ui.screens.BrowserScreen
 import com.aether.ai.ui.screens.ChatScreen
 import com.aether.ai.ui.screens.HubScreen
+import com.aether.ai.ui.screens.JarvisLiveOverlay
 import com.aether.ai.ui.screens.SettingsScreen
 import com.aether.ai.ui.theme.AetherTheme
 import com.aether.ai.ui.theme.CosmicColors
@@ -97,73 +99,81 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                Scaffold(
-                    containerColor = CosmicColors.Obsidian,
-                    snackbarHost = { SnackbarHost(snackbarHostState) },
-                    bottomBar = {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(CosmicColors.Obsidian)
-                                .navigationBarsPadding()
-                        ) {
-                            HorizontalDivider(color = CosmicColors.GlassBorder, thickness = 0.5.dp)
-                            Row(
-                                horizontalArrangement = Arrangement.SpaceAround,
-                                verticalAlignment = Alignment.CenterVertically,
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Scaffold(
+                        containerColor = CosmicColors.Obsidian,
+                        snackbarHost = { SnackbarHost(snackbarHostState) },
+                        bottomBar = {
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 8.dp)
+                                    .background(CosmicColors.Obsidian)
+                                    .navigationBarsPadding()
                             ) {
-                                tabs.forEachIndexed { idx, tab ->
-                                    val selected = selectedTab == idx
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null
-                                            ) { viewModel.selectTab(idx) }
-                                            .padding(vertical = 4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = tab.icon,
-                                            contentDescription = tab.label,
-                                            tint = if (selected) CosmicColors.Pearl else CosmicColors.TextMuted,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                        Spacer(Modifier.height(3.dp))
-                                        Text(
-                                            text = tab.label,
-                                            color = if (selected) CosmicColors.Pearl else CosmicColors.TextMuted,
-                                            fontSize = 11.sp,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                        )
+                                HorizontalDivider(color = CosmicColors.GlassBorder, thickness = 0.5.dp)
+                                Row(
+                                    horizontalArrangement = Arrangement.SpaceAround,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                                ) {
+                                    tabs.forEachIndexed { idx, tab ->
+                                        val selected = selectedTab == idx
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null
+                                                ) { viewModel.selectTab(idx) }
+                                                .padding(vertical = 4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = tab.icon,
+                                                contentDescription = tab.label,
+                                                tint = if (selected) CosmicColors.Pearl else CosmicColors.TextMuted,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                text = tab.label,
+                                                color = if (selected) CosmicColors.Pearl else CosmicColors.TextMuted,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                ) { innerPadding ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(bottom = innerPadding.calculateBottomPadding())
-                            .imePadding()
-                    ) {
-                        when (selectedTab) {
-                            0 -> ChatScreen(viewModel)
-                            1 -> BrowserScreen(viewModel)
-                            2 -> HubScreen(viewModel)
-                            else -> SettingsScreen(
-                                viewModel = viewModel,
-                                onRequestMicPermission = {
-                                    permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
-                                }
-                            )
+                    ) { innerPadding ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(bottom = innerPadding.calculateBottomPadding())
+                                .imePadding()
+                        ) {
+                            when (selectedTab) {
+                                0 -> ChatScreen(
+                                    viewModel = viewModel,
+                                    onRequestMicPermission = {
+                                        permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                                    }
+                                )
+                                1 -> BrowserScreen(viewModel)
+                                2 -> HubScreen(viewModel)
+                                else -> SettingsScreen(
+                                    viewModel = viewModel,
+                                    onRequestMicPermission = {
+                                        permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                                    }
+                                )
+                            }
                         }
                     }
+
+                    // Full-screen Jarvis Real-Time Live Voice HUD overlay
+                    JarvisLiveOverlay(viewModel = viewModel)
                 }
             }
         }
@@ -204,7 +214,12 @@ class MainActivity : ComponentActivity() {
             viewModel.sendMessage(voicePrompt, speakReply = true)
         } else if (autoListen || isAssist) {
             viewModel.selectTab(0)
-            viewModel.startVoiceInput()
+            val hasGeminiKey = viewModel.container.vault.hasSecret(SecureVault.KEY_GEMINI_API)
+            if (hasGeminiKey) {
+                viewModel.startJarvisLiveCall()
+            } else {
+                viewModel.startVoiceInput()
+            }
         }
     }
 

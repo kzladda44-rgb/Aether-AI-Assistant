@@ -8,16 +8,16 @@ import com.aether.ai.connectors.GoogleWorkspaceConnector
 import com.aether.ai.core.security.ApprovalQueueManager
 import com.aether.ai.core.security.SecureVault
 import com.aether.ai.data.db.AetherDatabase
-import com.aether.ai.data.db.ChatMessageEntity
-import com.aether.ai.data.db.ChatThreadEntity
 import com.aether.ai.data.prefs.AssistantProfileStore
 import com.aether.ai.domain.agent.AgentOrchestrator
 import com.aether.ai.domain.emotion.EmotionEngine
 import com.aether.ai.domain.llm.ImageGeneratorClient
+import com.aether.ai.domain.llm.ModelCatalogClient
 import com.aether.ai.domain.llm.MultiProviderLlmClient
 import com.aether.ai.domain.memory.SingleMemoryPoolManager
 import com.aether.ai.files.FileWorkspaceManager
 import com.aether.ai.scheduler.AutonomousScheduler
+import com.aether.ai.triggers.GeminiLiveSessionManager
 import com.aether.ai.triggers.VoiceEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +30,7 @@ class AppContainer(app: Application) {
     val profileStore: AssistantProfileStore = AssistantProfileStore(app)
     val emotionEngine: EmotionEngine = EmotionEngine()
     val memoryManager: SingleMemoryPoolManager = SingleMemoryPoolManager(db.memoryDao(), db.chatDao())
+    val modelCatalogClient: ModelCatalogClient = ModelCatalogClient()
     val llmClient: MultiProviderLlmClient = MultiProviderLlmClient(vault)
     val imageGenerator: ImageGeneratorClient = ImageGeneratorClient(app, vault)
     val fileManager: FileWorkspaceManager = FileWorkspaceManager(app, db.workspaceFileDao())
@@ -38,7 +39,8 @@ class AppContainer(app: Application) {
     val googleConnector: GoogleWorkspaceConnector = GoogleWorkspaceConnector(vault)
     val githubConnector: GitHubConnector = GitHubConnector(vault)
     val extendedConnectors: ExtendedConnectors = ExtendedConnectors(vault, db.connectorDao())
-    val voiceEngine: VoiceEngine = VoiceEngine(app)
+    val voiceEngine: VoiceEngine = VoiceEngine(app, vault)
+    val liveSessionManager: GeminiLiveSessionManager = GeminiLiveSessionManager(app)
 
     val orchestrator: AgentOrchestrator = AgentOrchestrator(
         context = app,

@@ -44,7 +44,9 @@ import java.util.concurrent.TimeUnit
 data class AgentLiveStatus(
     val isBusy: Boolean = false,
     val activeThreadId: String = "",
-    val stepDescription: String = ""
+    val stepDescription: String = "",
+    val streamingText: String = "",
+    val streamingThinking: String = ""
 )
 
 data class ToolExecutionResult(
@@ -70,6 +72,50 @@ class AgentOrchestrator(
 ) {
     private val _status = MutableStateFlow(AgentLiveStatus())
     val status: StateFlow<AgentLiveStatus> = _status.asStateFlow()
+
+    suspend fun buildLiveVoiceSystemPrompt(threadId: String): String {
+        val thread = db.chatDao().getThread(threadId) ?: memoryManager.ensureMainChatExists()
+        val profile = profileStore.profile.value
+        val base = buildSystemPrompt(profile, thread, "live voice conversation")
+        return base + "\n\n## Live Voice Conversation Mode\n" +
+            "- You are speaking LIVE in real time over voice with ${profile.userName}. Keep spoken answers natural, warm, concise, expressive, and human — never read raw markdown, URLs, or code punctuation aloud.\n" +
+            "- Do NOT emit [MOOD:...] bracket tags when speaking aloud.\n" +
+            "- You can call tools live while chatting to search the web, save memories, check weather, open browser pages, schedule tasks, or control connected apps/phone."
+    }
+
+    suspend fun executeLiveVoiceTool(threadId: String, call: LlmToolCall): String {
+        val thread = db.chatDao().getThread(threadId) ?: memoryManager.ensureMainChatExists()
+        val profile = profileStore.profile.value
+        return executeToolWithPolicy(call, profile, thread, isAutonomousBackground = false).output
+    }
+
+    suspend fun recordLiveVoiceTurn(threadId: String, userTranscript: String, assistantTranscript: String) {
+        val thread = db.chatDao().getThread(threadId) ?: memoryManager.ensureMainChatExists()
+        if (userTranscript.isNotBlank()) {
+            emotionEngine.reactToUserMessage(userTranscript)
+            memoryManager.autoCaptureHeuristics(userTranscript, thread.id, thread.title)
+            db.chatDao().insertMessage(
+                ChatMessageEntity(
+                    threadId = thread.id,
+                    role = "user",
+                    content = userTranscript
+                )
+            )
+        }
+        if (assistantTranscript.isNotBlank()) {
+            db.chatDao().insertMessage(
+                ChatMessageEntity(
+                    threadId = thread.id,
+                    role = "assistant",
+                    content = assistantTranscript,
+                    emotionTag = emotionEngine.state.value.mood.name
+                )
+            )
+        }
+        if (userTranscript.isNotBlank() || assistantTranscript.isNotBlank()) {
+            memoryManager.refreshThreadDigest(thread.id, userTranscript, assistantTranscript)
+        }
+    }
 
     suspend fun handleUserMessage(
         threadId: String,
@@ -184,7 +230,6 @@ class AgentOrchestrator(
             val historyEntities = db.chatDao().getRecentMessages(thread.id, limit = 16).reversed()
             val conversation = mutableListOf<LlmMessage>()
 
-            // Exclude the just-inserted user message if it's already at the tail, since we pass augmented prompt + images
             val prior = if (!isProactive && historyEntities.isNotEmpty() && historyEntities.last().role == "user") {
                 historyEntities.dropLast(1)
             } else {
@@ -210,10 +255,13 @@ class AgentOrchestrator(
             var finalText = ""
 
             for (step in 1..10) {
+                val streamTextBuf = StringBuilder()
+                val streamThoughtBuf = StringBuilder()
+
                 _status.value = AgentLiveStatus(
-                    true,
-                    thread.id,
-                    if (step == 1) "${profile.assistantName} is thinking..." else "Step $step • Reasoning..."
+                    isBusy = true,
+                    activeThreadId = thread.id,
+                    stepDescription = if (step == 1) "${profile.assistantName} is thinking..." else "Step $step • Reasoning..."
                 )
 
                 val response = llmClient.chatComplete(
@@ -221,7 +269,21 @@ class AgentOrchestrator(
                     systemPrompt = systemPrompt,
                     messages = conversation,
                     tools = tools,
-                    useVisionModel = hasImages
+                    useVisionModel = hasImages,
+                    onTextDelta = if (!isAutonomousBackground) { delta ->
+                        streamTextBuf.append(delta)
+                        _status.value = _status.value.copy(
+                            stepDescription = "Responding...",
+                            streamingText = streamTextBuf.toString().replace(Regex("""\[MOOD:[^\]]*\]?"""), "")
+                        )
+                    } else null,
+                    onThinkingDelta = if (!isAutonomousBackground) { delta ->
+                        streamThoughtBuf.append(delta)
+                        _status.value = _status.value.copy(
+                            stepDescription = "Thinking deeply...",
+                            streamingThinking = streamThoughtBuf.toString()
+                        )
+                    } else null
                 )
 
                 if (response.thinking.isNotBlank()) {
@@ -233,17 +295,22 @@ class AgentOrchestrator(
                     break
                 }
 
+                // Preserve rawGeminiPartsJson verbatim so Gemini 3 & 4 thoughtSignature validation passes 100%!
                 conversation.add(
                     LlmMessage(
                         role = "assistant",
                         content = response.text,
-                        toolCalls = response.toolCalls
+                        toolCalls = response.toolCalls,
+                        rawGeminiPartsJson = response.rawGeminiPartsJson
                     )
                 )
 
                 val visualFeedbackImages = mutableListOf<InlineImage>()
                 for (call in response.toolCalls) {
-                    _status.value = AgentLiveStatus(true, thread.id, "Running ${call.name}...")
+                    _status.value = _status.value.copy(
+                        stepDescription = "Running ${call.name.replace('_', ' ')}...",
+                        streamingText = ""
+                    )
                     val exec = executeToolWithPolicy(call, profile, thread, isAutonomousBackground)
                     toolTraces.add("${call.name}: ${exec.output.take(180)}")
                     exec.generatedAttachment?.let { generatedAttachments.add(it) }
@@ -261,7 +328,6 @@ class AgentOrchestrator(
                     )
                 }
 
-                // If browser_see_page captured a visual screenshot, inject it cleanly so the Vision LLM truly sees the webpage!
                 if (visualFeedbackImages.isNotEmpty()) {
                     conversation.add(
                         LlmMessage(
@@ -274,7 +340,7 @@ class AgentOrchestrator(
             }
 
             if (finalText.isBlank()) {
-                finalText = "I completed the requested steps. Let me know if you'd like me to do anything else!"
+                finalText = "Done! Let me know what you'd like me to do next."
             }
 
             val parsedEmotion = emotionEngine.parseAndApplyAssistantEmotion(finalText)
@@ -300,7 +366,7 @@ class AgentOrchestrator(
             val errMsg = ChatMessageEntity(
                 threadId = thread.id,
                 role = "assistant",
-                content = "I ran into an issue: ${e.message ?: "Unknown error"}\n\nCheck Settings → AI Brain to verify your API key & model, or try again.",
+                content = "Couldn't complete that request: ${e.message ?: "Unknown error"}\n\nTap the model selector at the top or open **Studio → AI Brain** and tap **Fetch Models** to pick an active model for your API key.",
                 emotionTag = emotionEngine.state.value.mood.name,
                 isProactive = isProactive,
                 attachmentsJson = serializeAttachments(generatedAttachments),
@@ -309,7 +375,7 @@ class AgentOrchestrator(
             db.chatDao().insertMessage(errMsg)
             return errMsg
         } finally {
-            _status.value = AgentLiveStatus(false, "", "")
+            _status.value = AgentLiveStatus(false, "", "", "", "")
         }
     }
 

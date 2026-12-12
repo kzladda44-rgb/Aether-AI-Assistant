@@ -11,7 +11,8 @@ data class InlineImage(
 data class LlmToolCall(
     val id: String,
     val name: String,
-    val argumentsJson: String
+    val argumentsJson: String,
+    val thoughtSignature: String? = null
 ) {
     fun args(): JSONObject = runCatching { JSONObject(argumentsJson) }.getOrDefault(JSONObject())
 }
@@ -22,7 +23,9 @@ data class LlmMessage(
     val images: List<InlineImage> = emptyList(),
     val toolCalls: List<LlmToolCall> = emptyList(),
     val toolCallId: String? = null,
-    val toolName: String? = null
+    val toolName: String? = null,
+    /** Preserves exact raw Gemini model parts (including mandatory Gemini 3/4 thoughtSignature fields). */
+    val rawGeminiPartsJson: String? = null
 )
 
 data class ToolParameter(
@@ -43,7 +46,8 @@ data class LlmResponse(
     val text: String,
     val thinking: String = "",
     val toolCalls: List<LlmToolCall> = emptyList(),
-    val finishReason: String = "stop"
+    val finishReason: String = "stop",
+    val rawGeminiPartsJson: String? = null
 )
 
 data class AttachmentItem(

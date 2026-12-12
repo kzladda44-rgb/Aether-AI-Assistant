@@ -15,6 +15,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
@@ -29,8 +30,8 @@ data class GeneratedImageResult(
 )
 
 /**
- * Multi-provider image generator supporting OpenAI (gpt-image-1 / dall-e-3),
- * xAI Grok (grok-2-image), Google Gemini Imagen, and Pollinations (zero-key free default).
+ * Multi-provider image generator supporting 2026 Gemini Nano Banana (generateContent IMAGE),
+ * Gemini Imagen, OpenAI (gpt-image-1 / dall-e-3), xAI Grok (grok-2-image), and Pollinations free fallback.
  */
 class ImageGeneratorClient(
     private val context: Context,
@@ -52,6 +53,12 @@ class ImageGeneratorClient(
         val outFile = File(dir, fileName)
 
         val bytes: ByteArray = when (profile.imageProvider) {
+            ImageProvider.GEMINI -> generateGeminiImage(
+                apiKey = vault.getSecret(SecureVault.KEY_GEMINI_API),
+                model = profile.imageModel.ifBlank { "gemini-nano-banana-3" },
+                prompt = prompt,
+                aspectRatio = aspectRatio
+            )
             ImageProvider.OPENAI -> generateOpenAiStyle(
                 url = "https://api.openai.com/v1/images/generations",
                 apiKey = vault.getSecret(SecureVault.KEY_OPENAI_API),
@@ -70,12 +77,6 @@ class ImageGeneratorClient(
                 prompt = prompt,
                 size = null
             )
-            ImageProvider.GEMINI -> generateGeminiImagen(
-                apiKey = vault.getSecret(SecureVault.KEY_GEMINI_API),
-                model = profile.imageModel.ifBlank { "imagen-3.0-generate-002" },
-                prompt = prompt,
-                aspectRatio = aspectRatio
-            )
             ImageProvider.POLLINATIONS_FREE -> generatePollinations(prompt, aspectRatio)
         }
 
@@ -88,14 +89,88 @@ class ImageGeneratorClient(
         )
     }
 
-    private fun generateOpenAiStyle(
-        url: String,
+    private fun generateGeminiImage(
         apiKey: String,
         model: String,
         prompt: String,
-        size: String?
+        aspectRatio: String
     ): ByteArray {
-        if (apiKey.isBlank()) throw IllegalStateException("API key required for image provider ($model). Switch to Pollinations Free or add your key in Settings.")
+        if (apiKey.isBlank()) {
+            return generatePollinations(prompt, aspectRatio)
+        }
+
+        val cleanModel = model.removePrefix("models/")
+        // Imagen models use :predict; Gemini Nano Banana / Flash Image models use :generateContent
+        if (cleanModel.startsWith("imagen")) {
+            return runCatching { callImagenPredict(apiKey, cleanModel, prompt, aspectRatio) }
+                .getOrElse { generatePollinations(prompt, aspectRatio) }
+        }
+
+        val candidates = listOf(cleanModel, "gemini-nano-banana-3", "gemini-nano-banana-2.1", "gemini-2.5-flash-image").distinct()
+        for (m in candidates) {
+            val attempt = runCatching { callGeminiNativeImage(apiKey, m, prompt, aspectRatio) }
+            if (attempt.isSuccess) return attempt.getOrThrow()
+        }
+        return runCatching { callImagenPredict(apiKey, "imagen-3.0-generate-002", prompt, aspectRatio) }
+            .getOrElse { generatePollinations(prompt, aspectRatio) }
+    }
+
+    private fun callGeminiNativeImage(apiKey: String, model: String, prompt: String, aspectRatio: String): ByteArray {
+        val payload = JSONObject()
+            .put(
+                "contents",
+                JSONArray().put(
+                    JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "$prompt (aspect ratio $aspectRatio)")))
+                )
+            )
+            .put(
+                "generationConfig",
+                JSONObject().put("responseModalities", JSONArray().put("TEXT").put("IMAGE"))
+            )
+        val req = Request.Builder()
+            .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+            .header("x-goog-api-key", apiKey)
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .build()
+
+        httpClient.newCall(req).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw IllegalStateException("Gemini Image HTTP ${resp.code}: ${body.take(200)}")
+            val parts = JSONObject(body)
+                .optJSONArray("candidates")?.optJSONObject(0)
+                ?.optJSONObject("content")?.optJSONArray("parts")
+                ?: throw IllegalStateException("No image parts returned")
+
+            for (i in 0 until parts.length()) {
+                val inline = parts.getJSONObject(i).optJSONObject("inlineData")
+                if (inline != null && inline.optString("data").isNotBlank()) {
+                    return Base64.decode(inline.getString("data"), Base64.DEFAULT)
+                }
+            }
+            throw IllegalStateException("Gemini returned text only, no image bytes")
+        }
+    }
+
+    private fun callImagenPredict(apiKey: String, model: String, prompt: String, aspectRatio: String): ByteArray {
+        val payload = JSONObject()
+            .put("instances", JSONArray().put(JSONObject().put("prompt", prompt)))
+            .put("parameters", JSONObject().put("sampleCount", 1).put("aspectRatio", aspectRatio))
+        val req = Request.Builder()
+            .url("https://generativelanguage.googleapis.com/v1beta/models/$model:predict")
+            .header("x-goog-api-key", apiKey)
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .build()
+
+        httpClient.newCall(req).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw IllegalStateException("Imagen HTTP ${resp.code}: ${body.take(200)}")
+            val pred = JSONObject(body).getJSONArray("predictions").getJSONObject(0)
+            return Base64.decode(pred.getString("bytesBase64Encoded"), Base64.DEFAULT)
+        }
+    }
+
+    private fun generateOpenAiStyle(url: String, apiKey: String, model: String, prompt: String, size: String?): ByteArray {
+        if (apiKey.isBlank()) throw IllegalStateException("API key required for image provider ($model).")
         val payload = JSONObject()
             .put("model", model)
             .put("prompt", prompt)
@@ -111,43 +186,13 @@ class ImageGeneratorClient(
 
         httpClient.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw IllegalStateException("Image Gen HTTP ${resp.code}: ${body.take(300)}")
+            if (!resp.isSuccessful) throw IllegalStateException("Image Gen HTTP ${resp.code}: ${body.take(250)}")
             val item = JSONObject(body).getJSONArray("data").getJSONObject(0)
             val b64 = item.optString("b64_json", "")
             if (b64.isNotBlank()) return Base64.decode(b64, Base64.DEFAULT)
             val imgUrl = item.optString("url", "")
             if (imgUrl.isNotBlank()) return downloadBytes(imgUrl)
             throw IllegalStateException("No image bytes returned")
-        }
-    }
-
-    private fun generateGeminiImagen(
-        apiKey: String,
-        model: String,
-        prompt: String,
-        aspectRatio: String
-    ): ByteArray {
-        if (apiKey.isBlank()) throw IllegalStateException("Gemini API key required for Imagen. Add key in Settings or switch to Pollinations Free.")
-        val payload = JSONObject()
-            .put("instances", org.json.JSONArray().put(JSONObject().put("prompt", prompt)))
-            .put(
-                "parameters",
-                JSONObject()
-                    .put("sampleCount", 1)
-                    .put("aspectRatio", aspectRatio)
-            )
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:predict?key=$apiKey"
-        val req = Request.Builder()
-            .url(url)
-            .post(payload.toString().toRequestBody(jsonMediaType))
-            .build()
-
-        httpClient.newCall(req).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw IllegalStateException("Gemini Imagen HTTP ${resp.code}: ${body.take(300)}")
-            val pred = JSONObject(body).getJSONArray("predictions").getJSONObject(0)
-            val b64 = pred.getString("bytesBase64Encoded")
-            return Base64.decode(b64, Base64.DEFAULT)
         }
     }
 
@@ -159,8 +204,7 @@ class ImageGeneratorClient(
         }
         val encoded = URLEncoder.encode(prompt, "UTF-8").replace("+", "%20")
         val seed = (System.currentTimeMillis() % 100_000).toInt()
-        val url = "https://image.pollinations.ai/prompt/$encoded?width=$w&height=$h&seed=$seed&nologo=true"
-        return downloadBytes(url)
+        return downloadBytes("https://image.pollinations.ai/prompt/$encoded?width=$w&height=$h&seed=$seed&nologo=true")
     }
 
     private fun downloadBytes(url: String): ByteArray {
@@ -182,11 +226,8 @@ class ImageGeneratorClient(
                     put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/AetherAI")
                 }
             }
-            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                ?: return false
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                file.inputStream().use { input -> input.copyTo(out) }
-            }
+            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+            context.contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
             true
         }.getOrDefault(false)
     }

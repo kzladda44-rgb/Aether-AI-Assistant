@@ -27,13 +27,19 @@ import com.aether.ai.data.prefs.AvatarPreset
 import com.aether.ai.data.prefs.ImageProvider
 import com.aether.ai.data.prefs.PersonalityStyle
 import com.aether.ai.domain.agent.AgentLiveStatus
+import com.aether.ai.domain.agent.AgentOrchestrator
 import com.aether.ai.domain.emotion.EmotionalState
 import com.aether.ai.domain.llm.AttachmentItem
+import com.aether.ai.domain.llm.DiscoveredModel
 import com.aether.ai.domain.llm.InlineImage
+import com.aether.ai.domain.llm.ModelCatalogClient
+import com.aether.ai.domain.llm.ModelDiscoveryResult
+import com.aether.ai.domain.llm.ThinkingLevel
 import com.aether.ai.files.ImportedUpload
 import com.aether.ai.phonecontrol.AetherAccessibilityService
 import com.aether.ai.phonecontrol.AetherNotificationListenerService
 import com.aether.ai.phonecontrol.FloatingOverlayService
+import com.aether.ai.triggers.JarvisLiveState
 import com.aether.ai.triggers.WakeWordAndGestureService
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -61,7 +67,9 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
     val wakeServiceRunning: StateFlow<Boolean> = WakeWordAndGestureService.isRunning
     val lastHeardText: StateFlow<String> = WakeWordAndGestureService.lastHeardText
     val isListeningVoice: StateFlow<Boolean> = container.voiceEngine.isListening
+    val isSpeakingVoice: StateFlow<Boolean> = container.voiceEngine.isSpeaking
     val partialVoiceText: StateFlow<String> = container.voiceEngine.partialTranscript
+    val liveState: StateFlow<JarvisLiveState> = container.liveSessionManager.state
 
     private val _selectedTab = MutableStateFlow(0)
     val selectedTab: StateFlow<Int> = _selectedTab.asStateFlow()
@@ -74,6 +82,12 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+    private val _discoveredModels = MutableStateFlow<ModelDiscoveryResult?>(null)
+    val discoveredModels: StateFlow<ModelDiscoveryResult?> = _discoveredModels.asStateFlow()
+
+    private val _isFetchingModels = MutableStateFlow(false)
+    val isFetchingModels: StateFlow<Boolean> = _isFetchingModels.asStateFlow()
 
     val threads: StateFlow<List<ChatThreadEntity>> = container.db.chatDao()
         .observeThreads()
@@ -101,6 +115,17 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
 
     private var activeGenerationJob: Job? = null
 
+    init {
+        // Auto-discover available models silently on startup if API key is already saved
+        viewModelScope.launch {
+            val p = profile.value
+            val key = container.llmClient.getApiKey(p.activeProvider)
+            if (key.isNotBlank() || p.activeProvider == AiProvider.CUSTOM_OPENAI) {
+                fetchModelsInternal(p.activeProvider, key, p.customBaseUrl, silent = true)
+            }
+        }
+    }
+
     fun selectTab(index: Int) {
         _selectedTab.value = index
     }
@@ -116,7 +141,7 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
             val thread = ChatThreadEntity(title = clean, isMainChat = false)
             container.db.chatDao().upsertThread(thread)
             _activeThreadId.value = thread.id
-            showToast("Created chat \"$clean\" (linked to Single Memory Pool)")
+            showToast("Created \"$clean\"")
         }
     }
 
@@ -173,9 +198,17 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
                 uploadedImages = images,
                 extractedFileTexts = texts
             )
-            if (speakReply || profile.value.voiceReplyEnabled) {
+            if (speakReply) {
                 container.voiceEngine.speak(reply.content, profile.value, emotionState.value)
             }
+        }
+    }
+
+    fun speakMessageAloud(text: String) {
+        if (isSpeakingVoice.value) {
+            container.voiceEngine.stopSpeaking()
+        } else {
+            container.voiceEngine.speak(text, profile.value, emotionState.value)
         }
     }
 
@@ -183,8 +216,59 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
         activeGenerationJob?.cancel()
         ApprovalQueueManager.denyAll()
         container.voiceEngine.stopSpeaking()
-        showToast("Stopped current action")
+        showToast("Stopped")
     }
+
+    // ---------- JARVIS FULL-DUPLEX LIVE VOICE ----------
+
+    fun startJarvisLiveCall() {
+        val geminiKey = container.vault.getSecret(SecureVault.KEY_GEMINI_API)
+        if (geminiKey.isBlank()) {
+            showToast("Add your Gemini API key in Studio → AI Brain for real-time Live Voice!")
+            _selectedTab.value = 3
+            return
+        }
+        container.voiceEngine.stopSpeaking()
+        container.voiceEngine.stopListening()
+        val threadId = _activeThreadId.value
+
+        viewModelScope.launch {
+            val sysPrompt = container.orchestrator.buildLiveVoiceSystemPrompt(threadId)
+            val discoveredLive = _discoveredModels.value?.liveVoiceModels?.map { it.id }.orEmpty()
+            container.liveSessionManager.startSession(
+                apiKey = geminiKey,
+                profile = profile.value,
+                discoveredLiveModels = discoveredLive,
+                systemInstruction = sysPrompt,
+                tools = AgentOrchestrator.buildToolSpecs(),
+                executeTool = { toolCall ->
+                    container.orchestrator.executeLiveVoiceTool(threadId, toolCall)
+                },
+                onTurnSaved = { userTxt, aiTxt ->
+                    container.orchestrator.recordLiveVoiceTurn(threadId, userTxt, aiTxt)
+                }
+            )
+        }
+    }
+
+    fun stopJarvisLiveCall() {
+        container.liveSessionManager.stopSession()
+    }
+
+    fun toggleLiveMute() {
+        container.liveSessionManager.toggleMute()
+    }
+
+    fun switchLiveVoice(voiceName: String) {
+        updateProfile { it.copy(neuralVoiceName = voiceName) }
+        if (liveState.value.isActive) {
+            startJarvisLiveCall()
+        } else {
+            showToast("Voice set to $voiceName")
+        }
+    }
+
+    // ---------- PUSH-TO-TALK QUICK VOICE ----------
 
     fun startVoiceInput() {
         container.voiceEngine.startSingleShotListening(
@@ -202,6 +286,109 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
 
     fun resolveApproval(id: String, approved: Boolean) {
         ApprovalQueueManager.resolve(id, approved)
+    }
+
+    // ---------- LIVE MODEL & THINKING DISCOVERY ----------
+
+    fun saveKeyAndFetchModels(provider: AiProvider, rawApiKey: String, customBaseUrl: String = "") {
+        val cleanKey = rawApiKey.trim()
+        if (cleanKey.isNotBlank()) {
+            saveProviderApiKey(provider, cleanKey)
+        }
+        val effectiveKey = cleanKey.ifBlank { container.llmClient.getApiKey(provider) }
+        val effectiveUrl = customBaseUrl.trim().ifBlank { profile.value.customBaseUrl }
+
+        updateProfile {
+            it.copy(
+                activeProvider = provider,
+                customBaseUrl = effectiveUrl
+            )
+        }
+
+        viewModelScope.launch {
+            fetchModelsInternal(provider, effectiveKey, effectiveUrl, silent = false)
+        }
+    }
+
+    fun refreshCurrentProviderModels() {
+        val p = profile.value
+        val key = container.llmClient.getApiKey(p.activeProvider)
+        viewModelScope.launch {
+            fetchModelsInternal(p.activeProvider, key, p.customBaseUrl, silent = false)
+        }
+    }
+
+    private suspend fun fetchModelsInternal(
+        provider: AiProvider,
+        apiKey: String,
+        customBaseUrl: String,
+        silent: Boolean
+    ) {
+        _isFetchingModels.value = true
+        try {
+            val result = container.modelCatalogClient.fetchModels(provider, apiKey, customBaseUrl)
+            _discoveredModels.value = result
+            if (result.errorMessage != null) {
+                if (!silent) showToast(result.errorMessage)
+            } else {
+                // Auto-select valid discovered models if current selection isn't in provider's live catalog
+                val current = profile.value
+                val chatIds = result.chatModels.map { it.id }.toSet()
+                val liveIds = result.liveVoiceModels.map { it.id }.toSet()
+                val ttsIds = result.ttsModels.map { it.id }.toSet()
+                val imgIds = result.imageModels.map { it.id }.toSet()
+
+                updateProfile { p ->
+                    val nextChat = if (chatIds.isNotEmpty() && p.chatModel !in chatIds) {
+                        result.chatModels.first().id
+                    } else p.chatModel
+                    val nextVision = if (chatIds.isNotEmpty() && p.visionModel !in chatIds) {
+                        nextChat
+                    } else p.visionModel
+                    val nextLive = if (liveIds.isNotEmpty() && p.liveVoiceModel !in liveIds) {
+                        result.liveVoiceModels.first().id
+                    } else p.liveVoiceModel
+                    val nextTts = if (ttsIds.isNotEmpty() && p.ttsModel !in ttsIds) {
+                        result.ttsModels.first().id
+                    } else p.ttsModel
+                    val nextImg = if (provider == AiProvider.GEMINI && imgIds.isNotEmpty() && p.imageModel !in imgIds) {
+                        result.imageModels.first().id
+                    } else p.imageModel
+
+                    p.copy(
+                        chatModel = nextChat,
+                        visionModel = nextVision,
+                        liveVoiceModel = nextLive,
+                        ttsModel = nextTts,
+                        imageModel = nextImg
+                    )
+                }
+
+                if (!silent) {
+                    val total = result.chatModels.size + result.liveVoiceModels.size + result.ttsModels.size + result.imageModels.size
+                    showToast("Fetched $total live ${provider.displayName} models!")
+                }
+            }
+        } finally {
+            _isFetchingModels.value = false
+        }
+    }
+
+    fun getSupportedThinkingLevelsForCurrentModel(): List<ThinkingLevel> {
+        val p = profile.value
+        val matched: DiscoveredModel? = _discoveredModels.value?.chatModels?.firstOrNull { it.id == p.chatModel }
+        return matched?.supportedThinkingLevels
+            ?: ModelCatalogClient.inferThinkingLevels(p.activeProvider, p.chatModel, true)
+    }
+
+    fun selectChatModel(modelId: String) {
+        updateProfile { it.copy(chatModel = modelId, visionModel = modelId) }
+        showToast("Model: $modelId")
+    }
+
+    fun selectThinkingLevel(level: ThinkingLevel) {
+        updateProfile { it.copy(thinkingLevel = level) }
+        showToast("Thinking: ${level.label}")
     }
 
     // ---------- BROWSER CONTROLS ----------
@@ -250,9 +437,7 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun toggleMemoryPin(entry: MemoryEntryEntity) {
-        viewModelScope.launch {
-            container.db.memoryDao().updateMemory(entry.copy(pinned = !entry.pinned))
-        }
+        viewModelScope.launch { container.db.memoryDao().updateMemory(entry.copy(pinned = !entry.pinned)) }
     }
 
     fun deleteMemory(id: String) {
@@ -287,14 +472,12 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun toggleScheduledTask(task: ScheduledTaskEntity, enabled: Boolean) {
-        viewModelScope.launch {
-            container.scheduler.scheduleOrUpdate(task.copy(enabled = enabled))
-        }
+        viewModelScope.launch { container.scheduler.scheduleOrUpdate(task.copy(enabled = enabled)) }
     }
 
     fun runScheduledTaskNow(taskId: String) {
         container.scheduler.runTaskNow(taskId)
-        showToast("Triggered scheduled task in background")
+        showToast("Triggered scheduled task")
     }
 
     fun deleteScheduledTask(taskId: String) {
@@ -303,7 +486,7 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
 
     fun triggerProactiveCheckInNow() {
         viewModelScope.launch {
-            showToast("Asking ${profile.value.assistantName} to check in...")
+            showToast("Checking in...")
             val reply = runCatching { container.orchestrator.runProactiveCheckIn() }.getOrNull()
             if (!reply.isNullOrBlank() && !reply.contains("NO_MESSAGE_NEEDED", ignoreCase = true)) {
                 container.scheduler.notifyProactiveMessage(
@@ -312,9 +495,9 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
                     reply,
                     ChatThreadEntity.MAIN_CHAT_ID
                 )
-                showToast("Sent proactive message to Main Chat!")
+                showToast("Sent proactive message to Main Chat")
             } else {
-                showToast("${profile.value.assistantName} checked in — nothing urgent right now.")
+                showToast("Nothing urgent right now")
             }
         }
     }
@@ -325,13 +508,13 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val savedPath = container.fileManager.copyAvatarToInternal(uri)
             container.profileStore.update { it.copy(avatarUri = savedPath) }
-            showToast("Updated assistant avatar!")
+            showToast("Updated avatar")
         }
     }
 
     fun setAvatarFromLocalFile(path: String) {
         container.profileStore.update { it.copy(avatarUri = path) }
-        showToast("Set image as ${profile.value.assistantName}'s avatar!")
+        showToast("Applied as avatar")
     }
 
     fun generateAiAvatar(prompt: String) {
@@ -340,12 +523,12 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
             runCatching {
                 container.imageGenerator.generateImage(
                     profile.value,
-                    prompt.ifBlank { "Ethereal luminous cosmic AI companion portrait, dark obsidian glass aesthetic, iridescent violet cyan glow, ultra detailed digital art" },
+                    prompt.ifBlank { "Minimal dark obsidian luminous sphere AI companion portrait, refined futuristic glass aesthetic, soft iris glow" },
                     "1:1"
                 )
             }.onSuccess { res ->
                 container.profileStore.update { it.copy(avatarUri = res.localPath) }
-                showToast("Generated & applied new AI avatar!")
+                showToast("Applied generated AI avatar")
             }.onFailure { err ->
                 showToast("Avatar generation failed: ${err.message}")
             }
@@ -354,24 +537,18 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
 
     fun saveImageToGallery(localPath: String) {
         val ok = container.imageGenerator.saveToGallery(localPath)
-        showToast(if (ok) "Saved to Pictures/AetherAI" else "Failed to save image")
+        showToast(if (ok) "Saved to Pictures/AetherAI" else "Save failed")
     }
 
     // ---------- CONNECTORS & OAUTH ----------
 
     fun saveConnectorSecret(connectorId: String, secretKey: String, secretValue: String, endpointUrl: String = "") {
         viewModelScope.launch {
-            if (secretKey.isNotBlank() && secretValue.isNotBlank()) {
-                container.vault.setSecret(secretKey, secretValue)
-            }
+            if (secretKey.isNotBlank() && secretValue.isNotBlank()) container.vault.setSecret(secretKey, secretValue)
             val existing = container.db.connectorDao().getConnector(connectorId)
             if (existing != null) {
                 container.db.connectorDao().upsertConnector(
-                    existing.copy(
-                        enabled = true,
-                        endpointUrl = endpointUrl.ifBlank { existing.endpointUrl },
-                        lastSyncedAt = System.currentTimeMillis()
-                    )
+                    existing.copy(enabled = true, endpointUrl = endpointUrl.ifBlank { existing.endpointUrl }, lastSyncedAt = System.currentTimeMillis())
                 )
             }
             showToast("Connected ${existing?.displayName ?: connectorId}")
@@ -387,13 +564,13 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
                     container.db.connectorDao().upsertConnector(c.copy(enabled = true, lastSyncedAt = System.currentTimeMillis()))
                 }
             }
-            showToast("Connected Google Workspace (Gmail, Drive, Sheets, Docs, Calendar)!")
+            showToast("Connected Google Workspace")
         }
     }
 
     fun launchGoogleOAuth(context: Context, clientId: String) {
         if (clientId.isBlank()) {
-            showToast("Enter your Google Android/Web OAuth Client ID first")
+            showToast("Enter your Google OAuth Client ID first")
             return
         }
         container.googleConnector.launchOAuthPkce(context, clientId)
@@ -418,7 +595,7 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
             container.db.connectorDao().getConnector(connectorId)?.let { c ->
                 container.db.connectorDao().upsertConnector(c.copy(enabled = false))
             }
-            showToast("Disconnected $connectorId")
+            showToast("Disconnected")
         }
     }
 
@@ -440,7 +617,6 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
             AiProvider.CUSTOM_OPENAI -> SecureVault.KEY_CUSTOM_LLM_API
         }
         container.vault.setSecret(secretKey, key)
-        showToast("Saved encrypted key for ${provider.displayName}")
     }
 
     fun getMaskedKeyHint(provider: AiProvider): String {
@@ -452,15 +628,12 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
         updateProfile { it.copy(wakeWordEnabled = enable) }
         val intent = Intent(context, WakeWordAndGestureService::class.java)
         if (enable) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
-            showToast("Wake Word & Gesture Listener started")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+            else context.startService(intent)
+            showToast("Wake & Gesture service active")
         } else {
             context.stopService(intent)
-            showToast("Wake Word & Gesture Listener stopped")
+            showToast("Wake & Gesture service stopped")
         }
     }
 
@@ -468,21 +641,18 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
         updateProfile { it.copy(floatingOrbEnabled = enable) }
         val intent = Intent(context, FloatingOverlayService::class.java)
         if (enable) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
-            showToast("Floating Cosmic Orb enabled")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+            else context.startService(intent)
+            showToast("Floating Orb enabled")
         } else {
             context.stopService(intent)
-            showToast("Floating Cosmic Orb disabled")
+            showToast("Floating Orb disabled")
         }
     }
 
     fun updateApprovalMode(mode: InAppApprovalMode) {
         updateProfile { it.copy(inAppApprovalMode = mode) }
-        showToast("In-App Mode: ${mode.label} (Phone Control remains ALWAYS gated)")
+        showToast("In-App: ${mode.label} (Phone Control locked)")
     }
 
     fun updateAvatarPreset(preset: AvatarPreset) {
@@ -508,5 +678,6 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
     override fun onCleared() {
         super.onCleared()
         container.voiceEngine.stopListening()
+        container.liveSessionManager.stopSession()
     }
 }

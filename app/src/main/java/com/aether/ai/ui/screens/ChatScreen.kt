@@ -48,11 +48,13 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
@@ -101,6 +103,7 @@ import com.aether.ai.data.prefs.AiProvider
 import com.aether.ai.domain.llm.AttachmentItem
 import com.aether.ai.ui.AetherViewModel
 import com.aether.ai.ui.components.MarkdownText
+import com.aether.ai.ui.components.ModelAndThinkingSheet
 import com.aether.ai.ui.theme.CosmicColors
 import com.aether.ai.ui.theme.LivingAvatar
 import com.aether.ai.ui.theme.refinedCard
@@ -110,7 +113,10 @@ import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(viewModel: AetherViewModel) {
+fun ChatScreen(
+    viewModel: AetherViewModel,
+    onRequestMicPermission: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -135,6 +141,7 @@ fun ChatScreen(viewModel: AetherViewModel) {
     var inputText by remember { mutableStateOf("") }
     var showAttachSheet by remember { mutableStateOf(false) }
     var showFeelingsSheet by remember { mutableStateOf(false) }
+    var showModelSheet by remember { mutableStateOf(false) }
     var showNewChatSheet by remember { mutableStateOf(false) }
     var showImagePromptSheet by remember { mutableStateOf(false) }
 
@@ -146,9 +153,10 @@ fun ChatScreen(viewModel: AetherViewModel) {
     }
 
     val listState = rememberLazyListState()
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+    LaunchedEffect(messages.size, agentStatus.streamingText.length) {
+        val total = messages.size + if (agentStatus.isBusy) 1 else 0
+        if (total > 0) {
+            listState.animateScrollToItem((total - 1).coerceAtLeast(0))
         }
     }
 
@@ -189,11 +197,7 @@ fun ChatScreen(viewModel: AetherViewModel) {
                                 showNewChatSheet = true
                             }
                         ) {
-                            Icon(
-                                Icons.Rounded.EditNote,
-                                contentDescription = "New Chat",
-                                tint = CosmicColors.TextPrimary
-                            )
+                            Icon(Icons.Rounded.EditNote, contentDescription = "New Chat", tint = CosmicColors.TextPrimary)
                         }
                     }
 
@@ -262,12 +266,7 @@ fun ChatScreen(viewModel: AetherViewModel) {
                                         onClick = { viewModel.deleteTopicChat(thread.id) },
                                         modifier = Modifier.size(28.dp)
                                     ) {
-                                        Icon(
-                                            Icons.Rounded.DeleteOutline,
-                                            contentDescription = "Delete",
-                                            tint = CosmicColors.TextMuted,
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = CosmicColors.TextMuted, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
@@ -282,17 +281,13 @@ fun ChatScreen(viewModel: AetherViewModel) {
                 .fillMaxSize()
                 .background(CosmicColors.Obsidian)
         ) {
-            // Ultra-subtle ambient mood radial glow at top (calm luxury feel, never loud)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp)
+                    .height(210.dp)
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(
-                                Color(emotion.mood.auraStartHex).copy(alpha = 0.08f),
-                                Color.Transparent
-                            )
+                            colors = listOf(Color(emotion.mood.auraStartHex).copy(alpha = 0.08f), Color.Transparent)
                         )
                     )
             )
@@ -302,7 +297,7 @@ fun ChatScreen(viewModel: AetherViewModel) {
                     .fillMaxSize()
                     .statusBarsPadding()
             ) {
-                // ---------- MINIMAL TOP BAR ----------
+                // ---------- TOP HEADER WITH QUICK MODEL & THINKING SWITCHER ----------
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -311,61 +306,57 @@ fun ChatScreen(viewModel: AetherViewModel) {
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 ) {
                     IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                        Icon(
-                            Icons.Rounded.Menu,
-                            contentDescription = "Chats",
-                            tint = CosmicColors.TextPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        Icon(Icons.Rounded.Menu, contentDescription = "Chats", tint = CosmicColors.TextPrimary, modifier = Modifier.size(22.dp))
                     }
 
-                    // Sleek centered identity pill
+                    // Center tappable Model + Thinking selector pill (ChatGPT / Grok / Gemini style!)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(CosmicColors.SurfaceCard)
                             .border(0.75.dp, CosmicColors.GlassBorder, RoundedCornerShape(50))
-                            .clickable { showFeelingsSheet = true }
-                            .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp)
+                            .clickable { showModelSheet = true }
+                            .padding(start = 6.dp, end = 10.dp, top = 5.dp, bottom = 5.dp)
                     ) {
-                        LivingAvatar(
-                            avatarUri = profile.avatarUri,
-                            preset = profile.avatarPreset,
-                            mood = emotion.mood,
-                            assistantName = profile.assistantName,
-                            size = 26.dp,
-                            isThinking = agentStatus.isBusy
-                        )
+                        Box(modifier = Modifier.clickable { showFeelingsSheet = true }) {
+                            LivingAvatar(
+                                avatarUri = profile.avatarUri,
+                                preset = profile.avatarPreset,
+                                mood = emotion.mood,
+                                assistantName = profile.assistantName,
+                                size = 26.dp,
+                                isThinking = agentStatus.isBusy
+                            )
+                        }
                         Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (currentThread?.isMainChat != false) profile.assistantName else currentThread.title,
-                            color = CosmicColors.TextPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(Color(emotion.mood.auraEndHex))
-                        )
+                        Column {
+                            Text(
+                                text = if (currentThread?.isMainChat != false) profile.assistantName else currentThread.title,
+                                color = CosmicColors.TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${profile.chatModel} • ${profile.thinkingLevel.label}",
+                                color = CosmicColors.TextMuted,
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Switch Model", tint = CosmicColors.TextSecondary, modifier = Modifier.size(16.dp))
                     }
 
                     IconButton(onClick = { showNewChatSheet = true }) {
-                        Icon(
-                            Icons.Rounded.EditNote,
-                            contentDescription = "New Chat",
-                            tint = CosmicColors.TextPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        Icon(Icons.Rounded.EditNote, contentDescription = "New Chat", tint = CosmicColors.TextPrimary, modifier = Modifier.size(22.dp))
                     }
                 }
 
-                // ---------- PENDING APPROVAL CARDS (PHONE CONTROL & SENSITIVE TOOLS) ----------
+                // ---------- STRICT LIVE APPROVAL CARDS ----------
                 pendingApprovals.forEach { approval ->
                     RefinedApprovalCard(
                         approval = approval,
@@ -374,8 +365,8 @@ fun ChatScreen(viewModel: AetherViewModel) {
                     )
                 }
 
-                // ---------- CONVERSATION AREA OR CALM EMPTY HERO ----------
-                if (messages.isEmpty()) {
+                // ---------- CONVERSATION STREAM OR EMPTY HERO ----------
+                if (messages.isEmpty() && !agentStatus.isBusy) {
                     EmptyChatHero(
                         assistantName = profile.assistantName,
                         userName = profile.userName,
@@ -385,6 +376,10 @@ fun ChatScreen(viewModel: AetherViewModel) {
                         moodLabel = emotion.mood.displayName,
                         hasApiKey = hasApiKey,
                         onOpenApiSetup = { viewModel.selectTab(3) },
+                        onStartLiveCall = {
+                            onRequestMicPermission()
+                            viewModel.startJarvisLiveCall()
+                        },
                         onPromptClick = { viewModel.sendMessage(it) },
                         modifier = Modifier.weight(1f)
                     )
@@ -402,6 +397,7 @@ fun ChatScreen(viewModel: AetherViewModel) {
                                 avatarUri = profile.avatarUri,
                                 preset = profile.avatarPreset,
                                 mood = emotion.mood,
+                                onSpeakAloud = { viewModel.speakMessageAloud(msg.content) },
                                 onSaveImage = { viewModel.saveImageToGallery(it) },
                                 onSetAvatar = { viewModel.setAvatarFromLocalFile(it) },
                                 onShareFile = { path, mime ->
@@ -411,36 +407,45 @@ fun ChatScreen(viewModel: AetherViewModel) {
                                 }
                             )
                         }
+
+                        // Real-time LIVE STREAMING bubble as Jarvis responds word-by-word!
+                        if (agentStatus.isBusy && agentStatus.activeThreadId == activeThreadId) {
+                            item(key = "live_streaming_msg") {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        LivingAvatar(profile.avatarUri, profile.avatarPreset, emotion.mood, profile.assistantName, size = 22.dp, isThinking = true)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = agentStatus.stepDescription.ifBlank { "${profile.assistantName} is thinking..." },
+                                            color = CosmicColors.AccentSky,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    if (agentStatus.streamingThinking.isNotBlank() && agentStatus.streamingText.isBlank()) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            text = agentStatus.streamingThinking.takeLast(260),
+                                            color = CosmicColors.TextMuted,
+                                            fontSize = 12.sp,
+                                            lineHeight = 17.sp,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .refinedCard(cornerRadius = 12.dp)
+                                                .padding(10.dp)
+                                        )
+                                    }
+                                    if (agentStatus.streamingText.isNotBlank()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        MarkdownText(markdown = agentStatus.streamingText)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
-                // ---------- SUBTLE LIVE STATUS PILL ----------
-                AnimatedVisibility(visible = agentStatus.isBusy) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 4.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(CosmicColors.AccentIris)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = agentStatus.stepDescription.ifBlank { "Thinking..." },
-                            color = CosmicColors.TextSecondary,
-                            fontSize = 12.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                // ---------- LIVE VOICE TRANSCRIPT ----------
+                // ---------- LIVE VOICE DICTATION STRIP ----------
                 AnimatedVisibility(visible = isListening) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -450,20 +455,10 @@ fun ChatScreen(viewModel: AetherViewModel) {
                             .refinedCard(cornerRadius = 14.dp, fillColor = CosmicColors.SurfaceElevated)
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = CosmicColors.AccentIris, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Mic, contentDescription = null, tint = CosmicColors.AccentIris, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = partialVoice.ifBlank { "Listening..." },
-                            color = CosmicColors.TextPrimary,
-                            fontSize = 13.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = "Cancel",
-                            tint = CosmicColors.TextSecondary,
-                            modifier = Modifier.size(18.dp).clickable { viewModel.stopVoiceInput() }
-                        )
+                        Text(partialVoice.ifBlank { "Listening..." }, color = CosmicColors.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Icon(Icons.Rounded.Close, contentDescription = "Cancel", tint = CosmicColors.TextSecondary, modifier = Modifier.size(18.dp).clickable { viewModel.stopVoiceInput() })
                     }
                 }
 
@@ -492,18 +487,13 @@ fun ChatScreen(viewModel: AetherViewModel) {
                                 Spacer(Modifier.width(6.dp))
                                 Text(up.attachment.name, color = CosmicColors.TextPrimary, fontSize = 12.sp, maxLines = 1)
                                 Spacer(Modifier.width(6.dp))
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Remove",
-                                    tint = CosmicColors.TextMuted,
-                                    modifier = Modifier.size(14.dp).clickable { viewModel.removeStagedUpload(idx) }
-                                )
+                                Icon(Icons.Rounded.Close, contentDescription = "Remove", tint = CosmicColors.TextMuted, modifier = Modifier.size(14.dp).clickable { viewModel.removeStagedUpload(idx) })
                             }
                         }
                     }
                 }
 
-                // ---------- FLOATING SINGLE-PILL COMPOSER (FLAGSHIP STYLE) ----------
+                // ---------- FLOATING SINGLE-PILL COMPOSER WITH 1-TAP JARVIS LIVE BUTTON ----------
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -514,16 +504,8 @@ fun ChatScreen(viewModel: AetherViewModel) {
                         .border(0.75.dp, CosmicColors.HairlineStrong, RoundedCornerShape(26.dp))
                         .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
                 ) {
-                    IconButton(
-                        onClick = { showAttachSheet = true },
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.Add,
-                            contentDescription = "Add",
-                            tint = CosmicColors.TextSecondary,
-                            modifier = Modifier.size(22.dp)
-                        )
+                    IconButton(onClick = { showAttachSheet = true }, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Add", tint = CosmicColors.TextSecondary, modifier = Modifier.size(22.dp))
                     }
 
                     Box(
@@ -533,76 +515,87 @@ fun ChatScreen(viewModel: AetherViewModel) {
                             .padding(horizontal = 4.dp, vertical = 6.dp)
                     ) {
                         if (inputText.isEmpty()) {
-                            Text(
-                                text = "Message ${profile.assistantName}",
-                                color = CosmicColors.TextMuted,
-                                fontSize = 15.sp
-                            )
+                            Text("Message ${profile.assistantName}", color = CosmicColors.TextMuted, fontSize = 15.sp)
                         }
                         BasicTextField(
                             value = inputText,
                             onValueChange = { inputText = it },
-                            textStyle = TextStyle(
-                                color = CosmicColors.TextPrimary,
-                                fontSize = 15.sp,
-                                lineHeight = 21.sp
-                            ),
+                            textStyle = TextStyle(color = CosmicColors.TextPrimary, fontSize = 15.sp, lineHeight = 21.sp),
                             cursorBrush = SolidColor(CosmicColors.Pearl),
                             maxLines = 5,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
 
-                    Spacer(Modifier.width(6.dp))
-
                     val hasPayload = inputText.isNotBlank() || stagedUploads.isNotEmpty()
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when {
-                                    agentStatus.isBusy -> CosmicColors.SurfaceInteractive
-                                    hasPayload -> CosmicColors.Pearl
-                                    isListening -> CosmicColors.AccentIris
-                                    else -> CosmicColors.SurfaceElevated
+                    if (agentStatus.isBusy) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(CosmicColors.SurfaceInteractive)
+                                .clickable { viewModel.stopCurrentGeneration() }
+                        ) {
+                            Icon(Icons.Rounded.Stop, contentDescription = "Stop", tint = CosmicColors.TextPrimary, modifier = Modifier.size(18.dp))
+                        }
+                    } else if (hasPayload) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(CosmicColors.Pearl)
+                                .clickable {
+                                    val msg = inputText
+                                    inputText = ""
+                                    viewModel.sendMessage(msg)
                                 }
+                        ) {
+                            Icon(Icons.Rounded.ArrowUpward, contentDescription = "Send", tint = CosmicColors.Obsidian, modifier = Modifier.size(19.dp))
+                        }
+                    } else {
+                        IconButton(
+                            onClick = {
+                                onRequestMicPermission()
+                                if (isListening) viewModel.stopVoiceInput() else viewModel.startVoiceInput()
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Mic,
+                                contentDescription = "Dictate",
+                                tint = if (isListening) CosmicColors.AccentIris else CosmicColors.TextSecondary,
+                                modifier = Modifier.size(20.dp)
                             )
-                            .clickable {
-                                when {
-                                    agentStatus.isBusy -> viewModel.stopCurrentGeneration()
-                                    hasPayload -> {
-                                        val msg = inputText
-                                        inputText = ""
-                                        viewModel.sendMessage(msg)
-                                    }
-                                    isListening -> viewModel.stopVoiceInput()
-                                    else -> viewModel.startVoiceInput()
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        // 1-Tap Full-Duplex Jarvis Live Call Pill!
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(CosmicColors.Pearl)
+                                .clickable {
+                                    onRequestMicPermission()
+                                    viewModel.startJarvisLiveCall()
                                 }
-                            }
-                    ) {
-                        Icon(
-                            imageVector = when {
-                                agentStatus.isBusy -> Icons.Rounded.Stop
-                                hasPayload -> Icons.Rounded.ArrowUpward
-                                else -> Icons.Rounded.GraphicEq
-                            },
-                            contentDescription = "Action",
-                            tint = when {
-                                agentStatus.isBusy -> CosmicColors.TextPrimary
-                                hasPayload -> CosmicColors.Obsidian
-                                else -> CosmicColors.TextPrimary
-                            },
-                            modifier = Modifier.size(19.dp)
-                        )
+                                .padding(horizontal = 11.dp, vertical = 7.dp)
+                        ) {
+                            Icon(Icons.Rounded.GraphicEq, contentDescription = "Talk Live", tint = CosmicColors.Obsidian, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Live", color = CosmicColors.Obsidian, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
         }
     }
 
-    // ---------- CLEAN ATTACH & ACTIONS BOTTOM SHEET ----------
+    if (showModelSheet) {
+        ModelAndThinkingSheet(viewModel = viewModel, onDismiss = { showModelSheet = false })
+    }
+
     if (showAttachSheet) {
         ModalBottomSheet(
             onDismissRequest = { showAttachSheet = false },
@@ -636,7 +629,6 @@ fun ChatScreen(viewModel: AetherViewModel) {
         }
     }
 
-    // ---------- CLEAN FEELINGS & EMOTION SHEET ----------
     if (showFeelingsSheet) {
         ModalBottomSheet(
             onDismissRequest = { showFeelingsSheet = false },
@@ -646,20 +638,10 @@ fun ChatScreen(viewModel: AetherViewModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp)
             ) {
-                LivingAvatar(
-                    avatarUri = profile.avatarUri,
-                    preset = profile.avatarPreset,
-                    mood = emotion.mood,
-                    assistantName = profile.assistantName,
-                    size = 64.dp
-                )
+                LivingAvatar(profile.avatarUri, profile.avatarPreset, emotion.mood, profile.assistantName, size = 64.dp)
                 Spacer(Modifier.height(12.dp))
                 Text(profile.assistantName, color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
-                Text(
-                    "${emotion.mood.displayName} • ${profile.personalityStyle.displayName}",
-                    color = CosmicColors.TextSecondary,
-                    fontSize = 13.sp
-                )
+                Text("${emotion.mood.displayName} • ${profile.personalityStyle.displayName}", color = CosmicColors.TextSecondary, fontSize = 13.sp)
                 Spacer(Modifier.height(14.dp))
                 Text(
                     emotion.feelingNote,
@@ -667,16 +649,10 @@ fun ChatScreen(viewModel: AetherViewModel) {
                     fontSize = 14.5.sp,
                     textAlign = TextAlign.Center,
                     lineHeight = 21.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .refinedCard(cornerRadius = 16.dp)
-                        .padding(16.dp)
+                    modifier = Modifier.fillMaxWidth().refinedCard(cornerRadius = 16.dp).padding(16.dp)
                 )
                 Spacer(Modifier.height(14.dp))
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Text("Bond warmth", color = CosmicColors.TextSecondary, fontSize = 12.5.sp)
                     Text("${(emotion.warmthBond * 100).toInt()}%", color = CosmicColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                 }
@@ -692,40 +668,23 @@ fun ChatScreen(viewModel: AetherViewModel) {
         }
     }
 
-    // ---------- NEW TOPIC CHAT SHEET ----------
     if (showNewChatSheet) {
         var newTitle by remember { mutableStateOf("") }
-        ModalBottomSheet(
-            onDismissRequest = { showNewChatSheet = false },
-            containerColor = CosmicColors.DeepSpace
-        ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
-            ) {
+        ModalBottomSheet(onDismissRequest = { showNewChatSheet = false }, containerColor = CosmicColors.DeepSpace) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Text("New Topic Chat", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                Text(
-                    "Topic chats stay tidy while sharing your Single Memory Pool with Main Chat.",
-                    color = CosmicColors.TextSecondary,
-                    fontSize = 13.sp
-                )
+                Text("Topic chats stay tidy while sharing your Single Memory Pool with Main Chat.", color = CosmicColors.TextSecondary, fontSize = 13.sp)
                 OutlinedTextField(
                     value = newTitle,
                     onValueChange = { newTitle = it },
                     placeholder = { Text("e.g. Research, Workouts, Coding") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = CosmicColors.Pearl,
-                        unfocusedBorderColor = CosmicColors.GlassBorder
-                    ),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Button(
-                    onClick = {
-                        viewModel.createTopicChat(newTitle)
-                        showNewChatSheet = false
-                    },
+                    onClick = { viewModel.createTopicChat(newTitle); showNewChatSheet = false },
                     colors = ButtonDefaults.buttonColors(containerColor = CosmicColors.Pearl, contentColor = CosmicColors.Obsidian),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().height(48.dp)
@@ -735,17 +694,10 @@ fun ChatScreen(viewModel: AetherViewModel) {
         }
     }
 
-    // ---------- CREATE IMAGE SHEET ----------
     if (showImagePromptSheet) {
         var imgPrompt by remember { mutableStateOf("") }
-        ModalBottomSheet(
-            onDismissRequest = { showImagePromptSheet = false },
-            containerColor = CosmicColors.DeepSpace
-        ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
-            ) {
+        ModalBottomSheet(onDismissRequest = { showImagePromptSheet = false }, containerColor = CosmicColors.DeepSpace) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Text("Create Image", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                 OutlinedTextField(
                     value = imgPrompt,
@@ -753,17 +705,12 @@ fun ChatScreen(viewModel: AetherViewModel) {
                     placeholder = { Text("Describe the image you want to create...") },
                     minLines = 3,
                     shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = CosmicColors.Pearl,
-                        unfocusedBorderColor = CosmicColors.GlassBorder
-                    ),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Button(
                     onClick = {
-                        if (imgPrompt.isNotBlank()) {
-                            viewModel.sendMessage("Use the create_image tool right now to generate: $imgPrompt")
-                        }
+                        if (imgPrompt.isNotBlank()) viewModel.sendMessage("Use the create_image tool right now to generate: $imgPrompt")
                         showImagePromptSheet = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CosmicColors.Pearl, contentColor = CosmicColors.Obsidian),
@@ -786,6 +733,7 @@ private fun EmptyChatHero(
     moodLabel: String,
     hasApiKey: Boolean,
     onOpenApiSetup: () -> Unit,
+    onStartLiveCall: () -> Unit,
     onPromptClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -794,53 +742,51 @@ private fun EmptyChatHero(
         verticalArrangement = Arrangement.Center,
         modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp)
     ) {
-        LivingAvatar(
-            avatarUri = avatarUri,
-            preset = preset,
-            mood = mood,
-            assistantName = assistantName,
-            size = 82.dp
-        )
-        Spacer(Modifier.height(20.dp))
-        Text(
-            text = "Hey $userName, I'm $assistantName",
-            color = CosmicColors.TextPrimary,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 22.sp,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "$moodLabel • Single memory active",
-            color = CosmicColors.TextSecondary,
-            fontSize = 13.5.sp,
-            textAlign = TextAlign.Center
-        )
+        LivingAvatar(avatarUri, preset, mood, assistantName, size = 84.dp)
+        Spacer(Modifier.height(18.dp))
+        Text("Hey $userName, I'm $assistantName", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(5.dp))
+        Text("$moodLabel • Single memory active", color = CosmicColors.TextSecondary, fontSize = 13.5.sp, textAlign = TextAlign.Center)
+
+        Spacer(Modifier.height(16.dp))
 
         if (!hasApiKey) {
-            Spacer(Modifier.height(18.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(50))
                     .background(CosmicColors.SurfaceCard)
-                    .border(0.75.dp, CosmicColors.AccentIris.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .border(0.75.dp, CosmicColors.AccentIris.copy(alpha = 0.5f), RoundedCornerShape(50))
                     .clickable(onClick = onOpenApiSetup)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 Icon(Icons.Rounded.Key, contentDescription = null, tint = CosmicColors.AccentIris, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Add your AI API key in Studio to start", color = CosmicColors.TextPrimary, fontSize = 13.sp)
+                Text("Add API Key & Fetch Models in Studio", color = CosmicColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        } else {
+            // Direct 1-Tap Jarvis Live Voice Call CTA!
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(CosmicColors.Pearl)
+                    .clickable(onClick = onStartLiveCall)
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+            ) {
+                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = CosmicColors.Obsidian, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Talk Live with $assistantName", color = CosmicColors.Obsidian, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(24.dp))
 
         val suggestions = listOf(
             "Browse a website visually and summarize it" to "Open Hacker News in your browser, see what's trending, and summarize the top 3 stories.",
             "Create an original image for me" to "Create a minimal dark cosmic wallpaper image in 9:16 aspect ratio.",
-            "Schedule an automated daily task" to "Schedule a daily morning check-in task for me to summarize my priorities.",
-            "Remember something important" to "Remember that I love clean minimalist design and prefer concise, thoughtful replies."
+            "Schedule an automated daily briefing" to "Schedule a daily morning briefing task for me.",
+            "Remember something important" to "Remember that I want you to act like my personal Jarvis — sharp, warm, respectful, and proactive."
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -853,18 +799,8 @@ private fun EmptyChatHero(
                         .clickable { onPromptClick(prompt) }
                         .padding(horizontal = 15.dp, vertical = 12.dp)
                 ) {
-                    Text(
-                        text = label,
-                        color = CosmicColors.TextSecondary,
-                        fontSize = 13.5.sp,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        Icons.Rounded.ArrowUpward,
-                        contentDescription = null,
-                        tint = CosmicColors.TextMuted,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Text(label, color = CosmicColors.TextSecondary, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+                    Icon(Icons.Rounded.ArrowUpward, contentDescription = null, tint = CosmicColors.TextMuted, modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -889,7 +825,7 @@ private fun RefinedApprovalCard(
             Icon(Icons.Rounded.Shield, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                text = if (approval.isPhoneControl) "Phone Control Approval" else "Action Approval",
+                if (approval.isPhoneControl) "Phone Control Approval" else "Action Approval",
                 color = accent,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp
@@ -900,11 +836,9 @@ private fun RefinedApprovalCard(
         Text(approval.details, color = CosmicColors.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(
-                onClick = onDeny,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f)
-            ) { Text("Deny", color = CosmicColors.TextSecondary) }
+            OutlinedButton(onClick = onDeny, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
+                Text("Deny", color = CosmicColors.TextSecondary)
+            }
             Button(
                 onClick = onApprove,
                 colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = CosmicColors.Obsidian),
@@ -922,6 +856,7 @@ private fun EditorialMessageRow(
     avatarUri: String,
     preset: com.aether.ai.data.prefs.AvatarPreset,
     mood: com.aether.ai.domain.emotion.EmotionMood,
+    onSpeakAloud: () -> Unit,
     onSaveImage: (String) -> Unit,
     onSetAvatar: (String) -> Unit,
     onShareFile: (String, String) -> Unit
@@ -942,43 +877,29 @@ private fun EditorialMessageRow(
                     .border(0.75.dp, CosmicColors.GlassBorder, RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
                     .padding(horizontal = 15.dp, vertical = 11.dp)
             ) {
-                Text(
-                    text = message.content,
-                    color = CosmicColors.TextPrimary,
-                    fontSize = 15.sp,
-                    lineHeight = 22.sp
-                )
+                Text(message.content, color = CosmicColors.TextPrimary, fontSize = 15.sp, lineHeight = 22.sp)
                 AttachmentList(attachments, onSaveImage, onSetAvatar, onShareFile)
             }
         }
     } else {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                LivingAvatar(
-                    avatarUri = avatarUri,
-                    preset = preset,
-                    mood = mood,
-                    assistantName = profileName,
-                    size = 22.dp
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                LivingAvatar(avatarUri, preset, mood, profileName, size = 22.dp)
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    text = profileName,
-                    color = CosmicColors.TextSecondary,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 12.5.sp
-                )
+                Text(profileName, color = CosmicColors.TextSecondary, fontWeight = FontWeight.Medium, fontSize = 12.5.sp)
                 if (message.isProactive) {
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Proactive",
-                        color = CosmicColors.AccentMint,
-                        fontSize = 11.sp
-                    )
+                    Text("Proactive", color = CosmicColors.AccentMint, fontSize = 11.sp)
+                }
+                Spacer(Modifier.weight(1f))
+                if (message.content.isNotBlank()) {
+                    IconButton(onClick = onSpeakAloud, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Rounded.VolumeUp, contentDescription = "Listen in neural voice", tint = CosmicColors.TextMuted, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
 
             if (message.thinkingContent.isNotBlank()) {
                 Row(
@@ -994,12 +915,7 @@ private fun EditorialMessageRow(
                     Spacer(Modifier.width(6.dp))
                     Text("Thought process", color = CosmicColors.TextSecondary, fontSize = 12.sp)
                     Spacer(Modifier.width(4.dp))
-                    Icon(
-                        if (expandThinking) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = CosmicColors.TextMuted,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Icon(if (expandThinking) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = CosmicColors.TextMuted, modifier = Modifier.size(16.dp))
                 }
                 AnimatedVisibility(visible = expandThinking) {
                     Text(
@@ -1007,11 +923,7 @@ private fun EditorialMessageRow(
                         color = CosmicColors.TextMuted,
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp)
-                            .refinedCard(cornerRadius = 12.dp)
-                            .padding(12.dp)
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).refinedCard(cornerRadius = 12.dp).padding(12.dp)
                     )
                 }
                 Spacer(Modifier.height(10.dp))
@@ -1038,25 +950,14 @@ private fun EditorialMessageRow(
                     Spacer(Modifier.width(5.dp))
                     Text("${traces.size} action${if (traces.size == 1) "" else "s"}", color = CosmicColors.TextSecondary, fontSize = 12.sp)
                     Spacer(Modifier.width(4.dp))
-                    Icon(
-                        if (expandTools) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = CosmicColors.TextMuted,
-                        modifier = Modifier.size(15.dp)
-                    )
+                    Icon(if (expandTools) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = CosmicColors.TextMuted, modifier = Modifier.size(15.dp))
                 }
                 AnimatedVisibility(visible = expandTools) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp)
-                            .refinedCard(cornerRadius = 12.dp)
-                            .padding(10.dp)
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).refinedCard(cornerRadius = 12.dp).padding(10.dp)
                     ) {
-                        traces.forEach { t ->
-                            Text("• $t", color = CosmicColors.TextMuted, fontSize = 11.5.sp, lineHeight = 16.sp)
-                        }
+                        traces.forEach { t -> Text("• $t", color = CosmicColors.TextMuted, fontSize = 11.5.sp, lineHeight = 16.sp) }
                     }
                 }
             }
@@ -1077,26 +978,15 @@ private fun AttachmentList(
             "generated_image", "uploaded_image", "browser_snapshot" -> {
                 val file = File(att.localPath)
                 if (file.exists()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .refinedCard(cornerRadius = 16.dp)
-                            .padding(8.dp)
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth().refinedCard(cornerRadius = 16.dp).padding(8.dp)) {
                         AsyncImage(
                             model = file,
                             contentDescription = att.name,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(220.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                            modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(12.dp))
                         )
                         if (att.type == "generated_image") {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(top = 6.dp)
-                            ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                                 TextButton(onClick = { onSaveImage(att.localPath) }) {
                                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -1109,12 +999,7 @@ private fun AttachmentList(
                                 }
                             }
                         } else if (att.type == "browser_snapshot") {
-                            Text(
-                                text = "Browser view • ${att.name}",
-                                color = CosmicColors.TextMuted,
-                                fontSize = 11.5.sp,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
-                            )
+                            Text("Browser view • ${att.name}", color = CosmicColors.TextMuted, fontSize = 11.5.sp, modifier = Modifier.padding(4.dp))
                         }
                     }
                 }
@@ -1123,18 +1008,13 @@ private fun AttachmentList(
             else -> {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .refinedCard(cornerRadius = 14.dp)
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                    modifier = Modifier.fillMaxWidth().refinedCard(cornerRadius = 14.dp).padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
                     Icon(Icons.Rounded.Description, contentDescription = null, tint = CosmicColors.TextSecondary, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(att.name, color = CosmicColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                        if (att.subtitle.isNotBlank()) {
-                            Text(att.subtitle, color = CosmicColors.TextMuted, fontSize = 11.5.sp)
-                        }
+                        if (att.subtitle.isNotBlank()) Text(att.subtitle, color = CosmicColors.TextMuted, fontSize = 11.5.sp)
                     }
                     IconButton(onClick = { onShareFile(att.localPath, att.mimeType) }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Rounded.Share, contentDescription = "Share", tint = CosmicColors.TextPrimary, modifier = Modifier.size(18.dp))
@@ -1149,19 +1029,9 @@ private fun AttachmentList(
 private fun SheetActionRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 12.dp)
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 12.dp)
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(CosmicColors.SurfaceElevated)
-        ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(38.dp).clip(CircleShape).background(CosmicColors.SurfaceElevated)) {
             Icon(icon, contentDescription = null, tint = CosmicColors.TextPrimary, modifier = Modifier.size(19.dp))
         }
         Spacer(Modifier.width(12.dp))
