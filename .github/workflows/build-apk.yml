@@ -31,14 +31,16 @@ jobs:
       - name: Build Installable Debug APK
         run: ./gradlew assembleDebug
 
-      - name: Copy APK with clean name
-        run: cp app/build/outputs/apk/debug/app-debug.apk Aether-AI-Android.apk
+      - name: Copy APK with clean J.A.R.V.I.S. name
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk JARVIS-Android.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Aether-AI-Android.apk
 
-      - name: Upload Aether AI APK Artifact
+      - name: Upload J.A.R.V.I.S. APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Aether-AI-APK
-          path: Aether-AI-Android.apk
+          name: JARVIS-Android-APK
+          path: JARVIS-Android.apk
 
       - name: Publish Direct Download APK to GitHub Releases
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -46,9 +48,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest Aether-AI-Android.apk --clobber
+            gh release upload latest JARVIS-Android.apk Aether-AI-Android.apk --clobber
+            gh release edit latest --title "J.A.R.V.I.S. — Latest Installable Android APK" --notes "Download **JARVIS-Android.apk** directly onto your Android phone (Android 8.0+) and tap to install."
           else
-            gh release create latest Aether-AI-Android.apk \
-              --title "Aether AI — Latest Installable Android APK" \
-              --notes "Download **Aether-AI-Android.apk** directly onto your Android phone (Android 8.0+) and tap to install."
+            gh release create latest JARVIS-Android.apk Aether-AI-Android.apk \
+              --title "J.A.R.V.I.S. — Latest Installable Android APK" \
+              --notes "Download **JARVIS-Android.apk** directly onto your Android phone (Android 8.0+) and tap to install."
           fi

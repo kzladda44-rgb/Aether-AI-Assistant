@@ -167,10 +167,10 @@ class GeminiLiveSessionManager(private val context: Context) {
 
         fallbackModelsQueue = candidates
         val firstModel = fallbackModelsQueue.removeFirstOrNull() ?: "gemini-4-live"
-        connectWithModel(firstModel)
+        connectWithModel(firstModel, includeTools = true, includeThinking = true)
     }
 
-    private fun connectWithModel(modelId: String) {
+    private fun connectWithModel(modelId: String, includeTools: Boolean = true, includeThinking: Boolean = true) {
         sessionSetupCompleted = false
         val profile = activeProfile ?: return
 
@@ -190,9 +190,9 @@ class GeminiLiveSessionManager(private val context: Context) {
                 val setupPayload = buildSetupJson(
                     modelId = modelId,
                     voiceName = profile.neuralVoiceName,
-                    thinkingLevel = profile.thinkingLevel,
+                    thinkingLevel = if (includeThinking) profile.thinkingLevel else ThinkingLevel.AUTO,
                     systemInstruction = activeSystemInstruction,
-                    tools = activeTools
+                    tools = if (includeTools) activeTools else emptyList()
                 )
                 ws.send(setupPayload.toString())
             }
@@ -206,10 +206,15 @@ class GeminiLiveSessionManager(private val context: Context) {
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
-                if (!sessionSetupCompleted && fallbackModelsQueue.isNotEmpty() && _state.value.isActive) {
-                    val next = fallbackModelsQueue.removeFirst()
-                    connectWithModel(next)
-                    return
+                if (!sessionSetupCompleted && _state.value.isActive) {
+                    if (includeThinking) {
+                        connectWithModel(modelId, includeTools = includeTools, includeThinking = false)
+                        return
+                    }
+                    if (fallbackModelsQueue.isNotEmpty()) {
+                        connectWithModel(fallbackModelsQueue.removeFirst(), includeTools = true, includeThinking = false)
+                        return
+                    }
                 }
                 stopAudioHardware()
                 _state.value = _state.value.copy(
@@ -219,10 +224,19 @@ class GeminiLiveSessionManager(private val context: Context) {
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
-                if (!sessionSetupCompleted && fallbackModelsQueue.isNotEmpty() && _state.value.isActive) {
-                    val next = fallbackModelsQueue.removeFirst()
-                    connectWithModel(next)
-                    return
+                if (!sessionSetupCompleted && _state.value.isActive) {
+                    if (includeThinking) {
+                        connectWithModel(modelId, includeTools = includeTools, includeThinking = false)
+                        return
+                    }
+                    if (includeTools && (code == 1007 || code == 1008)) {
+                        connectWithModel(modelId, includeTools = false, includeThinking = false)
+                        return
+                    }
+                    if (fallbackModelsQueue.isNotEmpty()) {
+                        connectWithModel(fallbackModelsQueue.removeFirst(), includeTools = true, includeThinking = false)
+                        return
+                    }
                 }
                 stopAudioHardware()
                 if (_state.value.isActive && code != 1000) {

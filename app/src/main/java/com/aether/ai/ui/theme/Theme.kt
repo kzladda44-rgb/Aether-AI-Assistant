@@ -24,8 +24,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -36,65 +39,67 @@ import coil.compose.AsyncImage
 import com.aether.ai.data.prefs.AvatarPreset
 import com.aether.ai.domain.emotion.EmotionMood
 import java.io.File
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Refined "Obsidian Velvet" palette inspired by flagship AI apps (Dot, Grok, Claude, Arc).
- * Calm carbon surfaces, whisper-thin hairlines, crisp editorial contrast, zero cheap neon clutter.
+ * Stark Industries J.A.R.V.I.S. Holographic HUD Palette.
+ * Deep midnight aerospace carbon (#030712), luminous Arc Reactor Cyan (#00E5FF),
+ * Stark Mark Gold (#F59E0B), and razor-crisp holographic glass borders.
  */
 object CosmicColors {
-    val Obsidian = Color(0xFF09090B)
-    val DeepSpace = Color(0xFF0E0E12)
-    val SurfaceCard = Color(0xFF131318)
-    val SurfaceElevated = Color(0xFF1A1A22)
-    val SurfaceInteractive = Color(0xFF22222C)
+    val Obsidian = Color(0xFF030712)
+    val DeepSpace = Color(0xFF070F1F)
+    val SurfaceCard = Color(0xFF0B1426)
+    val SurfaceElevated = Color(0xFF101D35)
+    val SurfaceInteractive = Color(0xFF172847)
 
-    // Back-compat aliases cleanly remapped to refined surfaces
     val GlassSurface = SurfaceCard
     val GlassElevated = SurfaceElevated
-    val GlassBorder = Color(0x14FFFFFF) // 8% hairline white
-    val HairlineStrong = Color(0x24FFFFFF)
+    val GlassBorder = Color(0x2B00E5FF)     // Subtle holographic cyan hairline
+    val HairlineStrong = Color(0x5200E5FF)
 
-    val Pearl = Color(0xFFF5F5F7)
-    val AccentIris = Color(0xFF8E7CFF)
-    val AccentSky = Color(0xFF6BCBFF)
-    val AccentMint = Color(0xFF34D399)
-    val AccentAmber = Color(0xFFFBBF24)
-    val AccentCoral = Color(0xFFF87171)
+    val ArcCyan = Color(0xFF00E5FF)
+    val StarkGold = Color(0xFFF59E0B)
+    val Pearl = Color(0xFFE6FAFF)
 
-    // Clean semantic aliases
-    val NebulaViolet = AccentIris
-    val StarlightCyan = AccentSky
+    val AccentIris = ArcCyan
+    val AccentSky = Color(0xFF38BDF8)
+    val AccentMint = Color(0xFF10B981)
+    val AccentAmber = StarkGold
+    val AccentCoral = Color(0xFFEF4444)
+
+    val NebulaViolet = ArcCyan
+    val StarlightCyan = ArcCyan
     val AuroraMint = AccentMint
-    val SolarAmber = AccentAmber
+    val SolarAmber = StarkGold
     val AlertCoral = AccentCoral
 
-    val TextPrimary = Color(0xFFF4F4F6)
-    val TextSecondary = Color(0xFF9A9AA8)
-    val TextMuted = Color(0xFF636370)
+    val TextPrimary = Color(0xFFF0FAFF)
+    val TextSecondary = Color(0xFF8FAAC9)
+    val TextMuted = Color(0xFF567091)
 }
 
-private val AetherTypography = Typography(
+private val JarvisTypography = Typography(
     headlineSmall = TextStyle(
         fontWeight = FontWeight.SemiBold,
         fontSize = 22.sp,
         lineHeight = 28.sp,
-        letterSpacing = (-0.4).sp,
+        letterSpacing = 0.6.sp,
         color = CosmicColors.TextPrimary
     ),
     titleMedium = TextStyle(
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
-        letterSpacing = (-0.2).sp,
+        letterSpacing = 0.2.sp,
         color = CosmicColors.TextPrimary
     ),
     bodyLarge = TextStyle(
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
         lineHeight = 22.sp,
-        letterSpacing = 0.sp,
         color = CosmicColors.TextPrimary
     ),
     bodyMedium = TextStyle(
@@ -107,16 +112,16 @@ private val AetherTypography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.2.sp,
+        letterSpacing = 0.4.sp,
         color = CosmicColors.TextSecondary
     )
 )
 
-private val AetherColorScheme = darkColorScheme(
-    primary = CosmicColors.Pearl,
+private val JarvisColorScheme = darkColorScheme(
+    primary = CosmicColors.ArcCyan,
     onPrimary = CosmicColors.Obsidian,
-    secondary = CosmicColors.AccentIris,
-    onSecondary = Color.White,
+    secondary = CosmicColors.StarkGold,
+    onSecondary = CosmicColors.Obsidian,
     tertiary = CosmicColors.AccentMint,
     background = CosmicColors.Obsidian,
     onBackground = CosmicColors.TextPrimary,
@@ -131,31 +136,163 @@ private val AetherColorScheme = darkColorScheme(
 @Composable
 fun AetherTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = AetherColorScheme,
-        typography = AetherTypography,
+        colorScheme = JarvisColorScheme,
+        typography = JarvisTypography,
         content = content
     )
 }
 
 fun Modifier.refinedCard(
-    cornerRadius: Dp = 18.dp,
+    cornerRadius: Dp = 16.dp,
     borderColor: Color = CosmicColors.GlassBorder,
     fillColor: Color = CosmicColors.SurfaceCard
 ): Modifier = this
     .clip(RoundedCornerShape(cornerRadius))
     .background(fillColor)
-    .border(0.75.dp, borderColor, RoundedCornerShape(cornerRadius))
+    .border(0.85.dp, borderColor, RoundedCornerShape(cornerRadius))
 
 fun Modifier.cosmicGlassCard(
-    cornerRadius: Dp = 18.dp,
+    cornerRadius: Dp = 16.dp,
     borderColor: Color = CosmicColors.GlassBorder,
     fillColor: Color = CosmicColors.SurfaceCard
 ): Modifier = refinedCard(cornerRadius, borderColor, fillColor)
 
 /**
- * Custom-drawn Ethereal Living Orb Avatar using organic drifting radial shaders.
- * Displays the user's custom photo cleanly inside a soft breathing halo when set,
- * or renders a sculptural luminous sphere that subtly responds to Aether's mood & thinking state.
+ * Multi-layered Rotating Stark J.A.R.V.I.S. Holographic Arc Reactor HUD Core.
+ * Responds dynamically to live voice energy, thinking/action state, and custom preset palette.
+ */
+@Composable
+fun JarvisArcReactor(
+    primaryColor: Color = CosmicColors.ArcCyan,
+    secondaryColor: Color = CosmicColors.StarkGold,
+    energy: Float = 0.15f,
+    isActive: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "jarvis_arc")
+    val outerAngle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(if (isActive) 5500 else 14000, easing = LinearEasing), RepeatMode.Restart),
+        label = "outer_rot"
+    )
+    val innerAngle by transition.animateFloat(
+        initialValue = 360f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(tween(if (isActive) 3400 else 9500, easing = LinearEasing), RepeatMode.Restart),
+        label = "inner_rot"
+    )
+    val pulse by transition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(tween(if (isActive) 750 else 2200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "core_pulse"
+    )
+
+    val clampedEnergy = energy.coerceIn(0f, 1f)
+
+    Canvas(modifier = modifier) {
+        val maxR = size.minDimension / 2f
+        val cx = center.x
+        val cy = center.y
+
+        // 1. Ambient holographic projection glow
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    primaryColor.copy(alpha = 0.24f + clampedEnergy * 0.28f),
+                    primaryColor.copy(alpha = 0.06f),
+                    Color.Transparent
+                ),
+                center = center,
+                radius = maxR
+            ),
+            radius = maxR
+        )
+
+        // 2. Outer calibrated telemetry tick ring (36 ticks)
+        val tickOuter = maxR * 0.94f
+        val tickInner = maxR * 0.87f
+        for (i in 0 until 36) {
+            val deg = (i * 10f) + (outerAngle * 0.2f)
+            val rad = (deg * PI / 180.0)
+            val isMajor = i % 3 == 0
+            val rIn = if (isMajor) maxR * 0.84f else tickInner
+            drawLine(
+                color = if (isMajor) primaryColor.copy(alpha = 0.65f) else primaryColor.copy(alpha = 0.24f),
+                start = Offset(cx + cos(rad).toFloat() * rIn, cy + sin(rad).toFloat() * rIn),
+                end = Offset(cx + cos(rad).toFloat() * tickOuter, cy + sin(rad).toFloat() * tickOuter),
+                strokeWidth = if (isMajor) 1.6.dp.toPx() else 0.9.dp.toPx()
+            )
+        }
+
+        // 3. Rotating segmented Arc Reactor HUD arcs
+        val arcR1 = maxR * 0.77f
+        val rect1 = Size(arcR1 * 2f, arcR1 * 2f)
+        val topLeft1 = Offset(cx - arcR1, cy - arcR1)
+        for (seg in 0 until 4) {
+            drawArc(
+                color = primaryColor.copy(alpha = 0.85f),
+                startAngle = outerAngle + seg * 90f,
+                sweepAngle = 56f,
+                useCenter = false,
+                topLeft = topLeft1,
+                size = rect1,
+                style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+
+        // 4. Counter-rotating Stark Gold tactical accent arcs
+        val arcR2 = maxR * 0.62f
+        val rect2 = Size(arcR2 * 2f, arcR2 * 2f)
+        val topLeft2 = Offset(cx - arcR2, cy - arcR2)
+        for (seg in 0 until 3) {
+            drawArc(
+                color = secondaryColor.copy(alpha = 0.82f),
+                startAngle = innerAngle + seg * 120f,
+                sweepAngle = 42f,
+                useCenter = false,
+                topLeft = topLeft2,
+                size = rect2,
+                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+
+        // 5. Fine containment ring
+        drawCircle(
+            color = primaryColor.copy(alpha = 0.35f),
+            radius = maxR * 0.50f,
+            style = Stroke(width = 1.dp.toPx())
+        )
+
+        // 6. Luminous Arc Reactor Core
+        val coreR = maxR * (0.34f + clampedEnergy * 0.14f) * pulse
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White,
+                    Color(0xFFB3F8FF),
+                    primaryColor.copy(alpha = 0.88f),
+                    Color(0xFF005580).copy(alpha = 0.5f),
+                    Color.Transparent
+                ),
+                center = center,
+                radius = coreR * 1.35f
+            ),
+            radius = coreR * 1.25f
+        )
+
+        // Crisp inner bright nucleus
+        drawCircle(
+            color = Color.White.copy(alpha = 0.92f),
+            radius = coreR * 0.36f
+        )
+    }
+}
+
+/**
+ * Compact J.A.R.V.I.S. Avatar — displays custom photo inside a holographic Arc ring,
+ * or renders a crisp mini spinning Stark Arc Reactor.
  */
 @Composable
 fun LivingAvatar(
@@ -166,31 +303,7 @@ fun LivingAvatar(
     size: Dp = 40.dp,
     isThinking: Boolean = false
 ) {
-    val transition = rememberInfiniteTransition(label = "living_orb")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isThinking) 2200 else 7000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "orb_phase"
-    )
-    val breath by transition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = if (isThinking) 1.06f else 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isThinking) 900 else 2800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "orb_breath"
-    )
-
-    val c1 = Color(mood.auraStartHex)
-    val c2 = Color(mood.auraEndHex)
-    val p1 = Color(preset.primaryHex)
-    val p2 = Color(preset.secondaryHex)
-
+    val primary = Color(preset.primaryHex)
     val hasPhoto = avatarUri.isNotBlank() && File(avatarUri).exists()
 
     Box(
@@ -198,76 +311,23 @@ fun LivingAvatar(
         contentAlignment = Alignment.Center
     ) {
         if (hasPhoto) {
-            // Subtle breathing halo behind user's custom avatar photo
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val r = (this.size.minDimension / 2f) * breath
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(c1.copy(alpha = 0.45f), c2.copy(alpha = 0.12f), Color.Transparent),
-                        center = center,
-                        radius = r
-                    ),
-                    radius = r
-                )
-            }
             AsyncImage(
                 model = File(avatarUri),
                 contentDescription = assistantName,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(size - 4.dp)
+                    .fillMaxSize()
                     .clip(CircleShape)
-                    .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .border(1.4.dp, primary.copy(alpha = 0.8f), CircleShape)
             )
         } else {
-            // Sculptural luminous sphere (Dot / Siri / Muse quality)
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val radius = (this.size.minDimension / 2f) * 0.88f * breath
-                val driftX = cos(phase) * radius * 0.26f
-                val driftY = sin(phase) * radius * 0.26f
-
-                // Ambient outer glow
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(c1.copy(alpha = 0.28f), Color.Transparent),
-                        center = center,
-                        radius = this.size.minDimension / 2f
-                    ),
-                    radius = this.size.minDimension / 2f
-                )
-
-                // Main velvety sphere body
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.92f),
-                            p1.copy(alpha = 0.85f),
-                            p2.copy(alpha = 0.65f),
-                            CosmicColors.Obsidian
-                        ),
-                        center = Offset(center.x - radius * 0.24f + driftX * 0.4f, center.y - radius * 0.24f + driftY * 0.4f),
-                        radius = radius * 1.25f
-                    ),
-                    radius = radius
-                )
-
-                // Drifting specular mood highlight
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(c2.copy(alpha = 0.55f), Color.Transparent),
-                        center = Offset(center.x + driftX, center.y + driftY),
-                        radius = radius * 0.75f
-                    ),
-                    radius = radius * 0.72f
-                )
-
-                // Whisper-thin glass rim
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.26f),
-                    radius = radius,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
-                )
-            }
+            JarvisArcReactor(
+                primaryColor = primary,
+                secondaryColor = Color(preset.secondaryHex),
+                energy = if (isThinking) 0.65f else 0.2f,
+                isActive = isThinking,
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
 }

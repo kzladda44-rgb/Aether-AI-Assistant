@@ -269,8 +269,8 @@ fun MinimalPill(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(if (selected) CosmicColors.Pearl else CosmicColors.SurfaceCard)
-            .border(0.75.dp, if (selected) Color.Transparent else CosmicColors.GlassBorder, RoundedCornerShape(50))
+            .background(if (selected) CosmicColors.ArcCyan else CosmicColors.SurfaceCard)
+            .border(0.8.dp, if (selected) Color.Transparent else CosmicColors.GlassBorder, RoundedCornerShape(50))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
@@ -278,7 +278,7 @@ fun MinimalPill(label: String, selected: Boolean, onClick: () -> Unit) {
             text = label,
             color = if (selected) CosmicColors.Obsidian else CosmicColors.TextSecondary,
             fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
         )
     }
 }

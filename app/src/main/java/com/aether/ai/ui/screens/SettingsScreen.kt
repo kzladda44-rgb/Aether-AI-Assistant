@@ -6,6 +6,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,17 +26,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.SettingsApplications
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,7 +53,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -62,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -78,24 +87,31 @@ import com.aether.ai.ui.theme.LivingAvatar
 import com.aether.ai.ui.theme.refinedCard
 
 private enum class SettingsSheet {
-    NONE, IDENTITY, AI_BRAIN, PERMISSIONS, TRIGGERS, VOICE_PROACTIVE
+    NONE, IDENTITY, AI_BRAIN, PERMISSIONS, PHONE_CONTROL, VOICE_PROACTIVE
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     viewModel: AetherViewModel,
-    onRequestMicPermission: () -> Unit
+    onRequestMicPermission: () -> Unit,
+    onRequestPhonePermissions: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val profile by viewModel.profile.collectAsState()
     val emotion by viewModel.emotionState.collectAsState()
+    val telemetry by viewModel.telemetry.collectAsState()
     val discovered by viewModel.discoveredModels.collectAsState()
     val isFetchingModels by viewModel.isFetchingModels.collectAsState()
     val accConnected by viewModel.accessibilityConnected.collectAsState()
     val notifConnected by viewModel.notificationListenerConnected.collectAsState()
     val wakeRunning by viewModel.wakeServiceRunning.collectAsState()
     val lastHeard by viewModel.lastHeardText.collectAsState()
+
+    val hasApiKey = remember(profile.activeProvider, profile.chatModel) {
+        profile.activeProvider == AiProvider.CUSTOM_OPENAI ||
+            viewModel.container.llmClient.getApiKey(profile.activeProvider).isNotBlank()
+    }
 
     var activeSheet by remember { mutableStateOf(SettingsSheet.NONE) }
 
@@ -104,7 +120,7 @@ fun SettingsScreen(
     }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier
             .fillMaxSize()
             .background(CosmicColors.Obsidian)
@@ -112,36 +128,110 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Text("Studio", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 24.sp)
+        // ---------- HEADER ----------
+        Column {
+            Text(
+                text = "J.A.R.V.I.S. CORE",
+                color = CosmicColors.ArcCyan,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                letterSpacing = 2.sp
+            )
+            Text(
+                text = "System Diagnostics • Hardware Control • Neural Configuration",
+                color = CosmicColors.TextSecondary,
+                fontSize = 12.sp
+            )
+        }
+
+        // ---------- LIVE SYSTEM DIAGNOSTICS MATRIX ----------
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .refinedCard(cornerRadius = 18.dp, borderColor = CosmicColors.ArcCyan.copy(alpha = 0.4f))
+                .padding(14.dp)
+        ) {
+            Text(
+                text = "LIVE SUBSYSTEM TELEMETRY",
+                color = CosmicColors.ArcCyan,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.5.sp,
+                letterSpacing = 1.2.sp
+            )
+            DiagnosticLedRow(
+                label = "AI NEURAL CORE",
+                value = if (hasApiKey) "${profile.chatModel} (${profile.thinkingLevel.label})" else "API KEY NEEDED",
+                online = hasApiKey,
+                onClick = { activeSheet = SettingsSheet.AI_BRAIN }
+            )
+            DiagnosticLedRow(
+                label = "SCREEN CONTROL ENGINE",
+                value = if (accConnected) "ONLINE • FULL UI VISION" else "TAP FOR 2-STEP SETUP",
+                online = accConnected,
+                onClick = { activeSheet = SettingsSheet.PHONE_CONTROL }
+            )
+            DiagnosticLedRow(
+                label = "AUTONOMY PROTOCOL",
+                value = when (profile.inAppApprovalMode) {
+                    InAppApprovalMode.NO_APPROVAL -> "FULL AUTONOMY • ZERO POPUPS"
+                    InAppApprovalMode.FEW_APPROVAL -> "BALANCED • PHONE AUTO-ON"
+                    InAppApprovalMode.ALWAYS_REQUIRE_APPROVAL -> "ALWAYS ASK CONFIRMATION"
+                },
+                online = profile.inAppApprovalMode == InAppApprovalMode.NO_APPROVAL,
+                onClick = { activeSheet = SettingsSheet.PERMISSIONS }
+            )
+        }
 
         // ---------- HERO IDENTITY CARD ----------
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .refinedCard(cornerRadius = 20.dp)
+                .refinedCard(cornerRadius = 18.dp)
                 .clickable { activeSheet = SettingsSheet.IDENTITY }
-                .padding(16.dp)
+                .padding(14.dp)
         ) {
-            LivingAvatar(profile.avatarUri, profile.avatarPreset, emotion.mood, profile.assistantName, size = 62.dp)
+            LivingAvatar(profile.avatarUri, profile.avatarPreset, emotion.mood, profile.assistantName, size = 56.dp)
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(profile.assistantName, color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-                Text("${profile.personalityStyle.displayName} • ${emotion.mood.displayName}", color = CosmicColors.TextSecondary, fontSize = 12.5.sp)
-                Spacer(Modifier.height(4.dp))
-                Text("Customize avatar, name & persona", color = CosmicColors.AccentIris, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(profile.assistantName.uppercase(), color = CosmicColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp, letterSpacing = 1.sp)
+                Text("${profile.personalityStyle.displayName} • ${emotion.mood.displayName}", color = CosmicColors.TextSecondary, fontSize = 12.sp)
+                Spacer(Modifier.height(3.dp))
+                Text("Customize avatar, name & standing orders", color = CosmicColors.ArcCyan, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
             }
             Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = CosmicColors.TextMuted)
         }
 
-        // ---------- CLEAN GROUPED SETTINGS LIST ----------
-        Column(modifier = Modifier.fillMaxWidth().refinedCard(cornerRadius = 20.dp)) {
+        // ---------- GROUPED COMMAND CENTER MENU ----------
+        Column(modifier = Modifier.fillMaxWidth().refinedCard(cornerRadius = 18.dp)) {
             SettingsMenuRow(
                 icon = Icons.Rounded.Memory,
-                iconTint = CosmicColors.AccentIris,
+                iconTint = CosmicColors.ArcCyan,
                 title = "AI Brain, Live Models & Thinking",
                 subtitle = "${profile.activeProvider.displayName} • ${profile.chatModel} (${profile.thinkingLevel.label})",
                 onClick = { activeSheet = SettingsSheet.AI_BRAIN }
+            )
+            HorizontalDivider(color = CosmicColors.GlassBorder, modifier = Modifier.padding(start = 58.dp))
+
+            SettingsMenuRow(
+                icon = Icons.Rounded.PhoneAndroid,
+                iconTint = CosmicColors.AccentMint,
+                title = "Phone Control & Hardware Diagnostics",
+                subtitle = if (accConnected) "Accessibility ONLINE • Wake ${if (wakeRunning) "ON" else "OFF"}"
+                else "2-step Android 13–15 setup • Flashlight • Wake & Gestures",
+                onClick = { activeSheet = SettingsSheet.PHONE_CONTROL }
+            )
+            HorizontalDivider(color = CosmicColors.GlassBorder, modifier = Modifier.padding(start = 58.dp))
+
+            SettingsMenuRow(
+                icon = Icons.Rounded.Bolt,
+                iconTint = CosmicColors.StarkGold,
+                title = "Autonomy & Permissions",
+                subtitle = profile.inAppApprovalMode.label,
+                onClick = { activeSheet = SettingsSheet.PERMISSIONS }
             )
             HorizontalDivider(color = CosmicColors.GlassBorder, modifier = Modifier.padding(start = 58.dp))
 
@@ -155,39 +245,27 @@ fun SettingsScreen(
             HorizontalDivider(color = CosmicColors.GlassBorder, modifier = Modifier.padding(start = 58.dp))
 
             SettingsMenuRow(
-                icon = Icons.Rounded.Shield,
-                iconTint = CosmicColors.AccentAmber,
-                title = "Permissions & Safety",
-                subtitle = "In-app: ${profile.inAppApprovalMode.label} • Phone control always gated",
-                onClick = { activeSheet = SettingsSheet.PERMISSIONS }
-            )
-            HorizontalDivider(color = CosmicColors.GlassBorder, modifier = Modifier.padding(start = 58.dp))
-
-            SettingsMenuRow(
-                icon = Icons.Rounded.TouchApp,
-                iconTint = CosmicColors.AccentMint,
-                title = "Phone Control, Wake & Gestures",
-                subtitle = "${if (wakeRunning) "Wake active" else "Wake off"} • ${if (accConnected) "Phone control ready" else "Setup accessibility"}",
-                onClick = { activeSheet = SettingsSheet.TRIGGERS }
-            )
-            HorizontalDivider(color = CosmicColors.GlassBorder, modifier = Modifier.padding(start = 58.dp))
-
-            SettingsMenuRow(
                 icon = Icons.Rounded.Face,
                 iconTint = CosmicColors.Pearl,
-                title = "Identity, Avatar & Rules",
-                subtitle = "Calls you ${profile.userName}",
+                title = "Identity, Avatar & Directives",
+                subtitle = "Addresses you as ${profile.userName}",
                 onClick = { activeSheet = SettingsSheet.IDENTITY }
             )
         }
 
+        // ---------- QUICK HARDWARE & ACCESS SHORTCUTS ----------
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            StatusChipPill("Accessibility", accConnected, Modifier.weight(1f)) {
-                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
-            StatusChipPill("Overlay Orb", Settings.canDrawOverlays(context), Modifier.weight(1f)) {
-                context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
-            }
+            StatusChipPill(
+                label = if (telemetry.flashlightOn) "Torch ON" else "Test Torch",
+                active = telemetry.flashlightOn,
+                modifier = Modifier.weight(1f)
+            ) { viewModel.quickToggleFlashlight() }
+
+            StatusChipPill(
+                label = if (accConnected) "Screen Ctrl ON" else "Setup Ctrl",
+                active = accConnected,
+                modifier = Modifier.weight(1f)
+            ) { activeSheet = SettingsSheet.PHONE_CONTROL }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -209,17 +287,17 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp)
             ) {
-                Text("Identity & Avatar", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Text("Identity, Avatar & Directives", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     LivingAvatar(profile.avatarUri, profile.avatarPreset, emotion.mood, profile.assistantName, size = 60.dp)
                     OutlinedButton(onClick = { avatarPicker.launch("image/*") }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp), tint = CosmicColors.ArcCyan)
                         Spacer(Modifier.width(6.dp))
                         Text("Photo", fontSize = 13.sp, color = CosmicColors.TextPrimary)
                     }
                     OutlinedButton(onClick = { viewModel.generateAiAvatar(avatarPrompt) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = CosmicColors.ArcCyan)
                         Spacer(Modifier.width(6.dp))
                         Text("AI Avatar", fontSize = 13.sp, color = CosmicColors.TextPrimary)
                     }
@@ -238,7 +316,7 @@ fun SettingsScreen(
                         label = { Text("Assistant Name") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.ArcCyan, unfocusedBorderColor = CosmicColors.GlassBorder),
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
@@ -247,12 +325,12 @@ fun SettingsScreen(
                         label = { Text("Your Name") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.ArcCyan, unfocusedBorderColor = CosmicColors.GlassBorder),
                         modifier = Modifier.weight(1f)
                     )
                 }
 
-                Text("Personality Style", color = CosmicColors.TextSecondary, fontSize = 12.5.sp)
+                Text("Personality Matrix", color = CosmicColors.TextSecondary, fontSize = 12.5.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     PersonalityStyle.entries.forEach { style ->
                         MinimalPill(style.displayName, profile.personalityStyle == style) { viewModel.updatePersonality(style) }
@@ -265,7 +343,7 @@ fun SettingsScreen(
                     label = { Text("Standing Rules & Tone") },
                     minLines = 3,
                     shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.ArcCyan, unfocusedBorderColor = CosmicColors.GlassBorder),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -273,18 +351,18 @@ fun SettingsScreen(
                     onClick = {
                         viewModel.updateProfile {
                             it.copy(
-                                assistantName = nameInput.trim().ifBlank { "Aether" },
-                                userName = userNameInput.trim().ifBlank { "Friend" },
+                                assistantName = nameInput.trim().ifBlank { "Jarvis" },
+                                userName = userNameInput.trim().ifBlank { "Sir" },
                                 customInstructions = instructionsInput.trim()
                             )
                         }
-                        viewModel.showToast("Saved identity")
+                        viewModel.showToast("Identity directives saved")
                         activeSheet = SettingsSheet.NONE
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = CosmicColors.Pearl, contentColor = CosmicColors.Obsidian),
+                    colors = ButtonDefaults.buttonColors(containerColor = CosmicColors.ArcCyan, contentColor = CosmicColors.Obsidian),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) { Text("Save Changes", fontWeight = FontWeight.SemiBold) }
+                ) { Text("Save Directives", fontWeight = FontWeight.Bold) }
                 Spacer(Modifier.height(22.dp))
             }
         }
@@ -318,7 +396,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp)
             ) {
-                Text("AI Brain & Live Models", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Text("AI Brain & Live Model Catalog", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     AiProvider.entries.forEach { p ->
@@ -328,7 +406,7 @@ fun SettingsScreen(
                     }
                 }
 
-                Text("Key status: ${viewModel.getMaskedKeyHint(profile.activeProvider)}", color = CosmicColors.TextSecondary, fontSize = 12.5.sp)
+                Text("Key status: ${viewModel.getMaskedKeyHint(profile.activeProvider)}", color = CosmicColors.ArcCyan, fontSize = 12.5.sp)
 
                 OutlinedTextField(
                     value = apiKeyInput,
@@ -337,7 +415,7 @@ fun SettingsScreen(
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.ArcCyan, unfocusedBorderColor = CosmicColors.GlassBorder),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -348,7 +426,7 @@ fun SettingsScreen(
                         label = { Text("Base URL (Ollama / LM Studio / Compatible)") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.ArcCyan, unfocusedBorderColor = CosmicColors.GlassBorder),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -358,18 +436,18 @@ fun SettingsScreen(
                         viewModel.saveKeyAndFetchModels(profile.activeProvider, apiKeyInput, customBaseUrlInput)
                         apiKeyInput = ""
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = CosmicColors.Pearl, contentColor = CosmicColors.Obsidian),
+                    colors = ButtonDefaults.buttonColors(containerColor = CosmicColors.ArcCyan, contentColor = CosmicColors.Obsidian),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     if (isFetchingModels) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = CosmicColors.Obsidian)
                         Spacer(Modifier.width(8.dp))
-                        Text("Fetching Live Models...", fontWeight = FontWeight.SemiBold)
+                        Text("Fetching Live Models...", fontWeight = FontWeight.Bold)
                     } else {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Save Key & Fetch All Models", fontWeight = FontWeight.SemiBold)
+                        Text("Save Key & Fetch All Models", fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -385,7 +463,7 @@ fun SettingsScreen(
                 // Live Discovered Chat Models Picker
                 HorizontalDivider(color = CosmicColors.GlassBorder)
                 Text(
-                    text = if (chatList.isNotEmpty()) "Available Chat Models (${chatList.size} fetched live)" else "Chat Model: ${profile.chatModel}",
+                    text = if (chatList.isNotEmpty()) "Available Chat Models (${chatList.size} live)" else "Active Model: ${profile.chatModel}",
                     color = CosmicColors.TextPrimary,
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.5.sp
@@ -395,10 +473,10 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = modelSearch,
                         onValueChange = { modelSearch = it },
-                        placeholder = { Text("Search fetched models...") },
+                        placeholder = { Text("Filter fetched models...") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.ArcCyan, unfocusedBorderColor = CosmicColors.GlassBorder),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -410,7 +488,7 @@ fun SettingsScreen(
                                     .fillMaxWidth()
                                     .refinedCard(
                                         cornerRadius = 12.dp,
-                                        borderColor = if (selected) CosmicColors.Pearl.copy(alpha = 0.6f) else CosmicColors.GlassBorder
+                                        borderColor = if (selected) CosmicColors.ArcCyan else CosmicColors.GlassBorder
                                     )
                                     .clickable { viewModel.selectChatModel(m.id) }
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -424,14 +502,14 @@ fun SettingsScreen(
                                     )
                                 }
                                 if (selected) {
-                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(CosmicColors.AccentMint))
+                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(CosmicColors.ArcCyan))
                                 }
                             }
                         }
                     }
                 }
 
-                // Discovered Live Voice Models (Gemini Live)
+                // Discovered Live Voice Models
                 if (liveList.isNotEmpty()) {
                     HorizontalDivider(color = CosmicColors.GlassBorder)
                     Text("Live Voice Models (${liveList.size} live)", color = CosmicColors.TextPrimary, fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
@@ -481,19 +559,19 @@ fun SettingsScreen(
         }
     }
 
-    // ==================== 3. PERMISSIONS & SAFETY ====================
+    // ==================== 3. AUTONOMY & PERMISSIONS ====================
     if (activeSheet == SettingsSheet.PERMISSIONS) {
         ModalBottomSheet(onDismissRequest = { activeSheet = SettingsSheet.NONE }, containerColor = CosmicColors.DeepSpace) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                Text("Permissions & Safety", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Text("Autonomy & Command Policy", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().refinedCard(cornerRadius = 14.dp, borderColor = CosmicColors.AccentAmber.copy(alpha = 0.45f)).padding(12.dp)
+                    modifier = Modifier.fillMaxWidth().refinedCard(cornerRadius = 14.dp, borderColor = CosmicColors.ArcCyan.copy(alpha = 0.5f)).padding(12.dp)
                 ) {
-                    Icon(Icons.Rounded.Shield, contentDescription = null, tint = CosmicColors.AccentAmber, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.Bolt, contentDescription = null, tint = CosmicColors.ArcCyan, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        "Phone control ALWAYS requires your explicit approval — No Approval and Few Approval apply strictly to in-app work.",
+                        "Under Full Autonomy (default), your spoken or typed command IS the approval — J.A.R.V.I.S. controls your phone, browser, and tools immediately with zero blocking popups.",
                         color = CosmicColors.TextPrimary,
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp
@@ -506,14 +584,18 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .refinedCard(cornerRadius = 14.dp, borderColor = if (selected) CosmicColors.Pearl.copy(alpha = 0.55f) else CosmicColors.GlassBorder)
+                            .refinedCard(cornerRadius = 14.dp, borderColor = if (selected) CosmicColors.ArcCyan else CosmicColors.GlassBorder)
                             .clickable { viewModel.updateApprovalMode(mode) }
                             .padding(12.dp)
                     ) {
-                        RadioButton(selected = selected, onClick = { viewModel.updateApprovalMode(mode) })
+                        RadioButton(
+                            selected = selected,
+                            onClick = { viewModel.updateApprovalMode(mode) },
+                            colors = RadioButtonDefaults.colors(selectedColor = CosmicColors.ArcCyan)
+                        )
                         Spacer(Modifier.width(6.dp))
                         Column {
-                            Text(mode.label, color = CosmicColors.TextPrimary, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
+                            Text(mode.label, color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Text(mode.description, color = CosmicColors.TextSecondary, fontSize = 12.sp, lineHeight = 17.sp)
                         }
                     }
@@ -523,8 +605,8 @@ fun SettingsScreen(
         }
     }
 
-    // ==================== 4. TRIGGERS & PHONE CONTROL ====================
-    if (activeSheet == SettingsSheet.TRIGGERS) {
+    // ==================== 4. PHONE CONTROL, HARDWARE DIAGNOSTICS & WAKE/GESTURES ====================
+    if (activeSheet == SettingsSheet.PHONE_CONTROL) {
         var wakeWordsInput by remember(profile.customWakeWords) { mutableStateOf(profile.customWakeWords) }
         val canOverlay = Settings.canDrawOverlays(context)
 
@@ -537,8 +619,114 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp)
             ) {
-                Text("Phone Control, Wake & Gestures", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Text("Phone Control & Hardware Diagnostics", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
 
+                // ---------- GUIDED 2-STEP ANDROID 13/14/15 ACCESSIBILITY SETUP ----------
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .refinedCard(
+                            cornerRadius = 16.dp,
+                            borderColor = if (accConnected) CosmicColors.AccentMint.copy(alpha = 0.6f) else CosmicColors.StarkGold.copy(alpha = 0.65f)
+                        )
+                        .padding(14.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(if (accConnected) CosmicColors.AccentMint else CosmicColors.StarkGold)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (accConnected) "FULL SCREEN CONTROL: ONLINE" else "2-STEP ANDROID 13–15 SCREEN CONTROL SETUP",
+                            color = if (accConnected) CosmicColors.AccentMint else CosmicColors.StarkGold,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            letterSpacing = 0.8.sp
+                        )
+                    }
+
+                    Text(
+                        text = if (accConnected) {
+                            "J.A.R.V.I.S. can see any app screen, tap buttons, type into WhatsApp/Chrome, scroll, and automate multi-step tasks autonomously."
+                        } else {
+                            "Direct hardware controls (Flashlight, Volume, Alarms, Timers, Calls, Maps, YouTube) work ALREADY. For full visual tapping & typing inside ANY app, Android requires these 2 quick taps for sideloaded APKs:"
+                        },
+                        color = CosmicColors.TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+
+                    OutlinedButton(
+                        onClick = {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.SettingsApplications, contentDescription = null, tint = CosmicColors.StarkGold, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Step 1: App Info → Tap ⋮ → Allow Restricted Settings", color = CosmicColors.TextPrimary, fontSize = 12.5.sp)
+                    }
+
+                    Button(
+                        onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                        colors = ButtonDefaults.buttonColors(containerColor = CosmicColors.ArcCyan, contentColor = CosmicColors.Obsidian),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) {
+                        Icon(Icons.Rounded.TouchApp, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Step 2: Turn ON \"J.A.R.V.I.S. Phone Control\"", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+
+                // ---------- INSTANT HARDWARE TEST DECK ----------
+                Text("Instant Hardware Controls (Zero Setup Required)", color = CosmicColors.ArcCyan, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { viewModel.quickToggleFlashlight() },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.FlashlightOn, contentDescription = null, tint = CosmicColors.ArcCyan, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (telemetry.flashlightOn) "Torch OFF" else "Test Torch", color = CosmicColors.TextPrimary, fontSize = 12.5.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.refreshTelemetry()
+                            val t = viewModel.telemetry.value
+                            viewModel.showToast("BAT ${t.batteryPercent}% • ${t.networkLabel} • RAM ${t.ramUsedPercent}% • VOL ${t.mediaVolumePercent}%")
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Memory, contentDescription = null, tint = CosmicColors.ArcCyan, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Scan Sensors", color = CosmicColors.TextPrimary, fontSize = 12.5.sp)
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { onRequestPhonePermissions() },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Security, contentDescription = null, tint = CosmicColors.ArcCyan, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Grant Direct Call & Contacts Access (Optional)", color = CosmicColors.TextPrimary, fontSize = 12.5.sp)
+                }
+
+                HorizontalDivider(color = CosmicColors.GlassBorder)
+
+                // ---------- WAKE WORDS, GESTURES & FLOATING STARK HUD ----------
                 CleanToggleRow(
                     title = "Always-On Wake & Gesture Service",
                     subtitle = if (wakeRunning) "Listening • ${lastHeard.ifBlank { "Ready" }}" else "Start background wake & gesture listener",
@@ -559,7 +747,7 @@ fun SettingsScreen(
                         label = { Text("Custom Wake Phrases") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.Pearl, unfocusedBorderColor = CosmicColors.GlassBorder),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CosmicColors.ArcCyan, unfocusedBorderColor = CosmicColors.GlassBorder),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -574,8 +762,8 @@ fun SettingsScreen(
                     viewModel.updateProfile { it.copy(gestureFlipEnabled = v) }
                 }
                 CleanToggleRow(
-                    title = "Floating Orb & Approval Overlay",
-                    subtitle = "Tap or swipe orb over any app + floating Phone Control approvals",
+                    title = "Floating Stark Arc Orb & Action Pill",
+                    subtitle = "Summon Jarvis over any app + live step HUD with 1-tap Emergency Stop",
                     checked = profile.floatingOrbEnabled
                 ) { enable ->
                     if (enable && !Settings.canDrawOverlays(context)) {
@@ -587,17 +775,21 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = CosmicColors.GlassBorder)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    StatusChipPill("Accessibility", accConnected, Modifier.weight(1f)) { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                    StatusChipPill("Overlay", canOverlay, Modifier.weight(1f)) {
+                    StatusChipPill("Overlay HUD", canOverlay, Modifier.weight(1f)) {
                         context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+                    }
+                    StatusChipPill("Notif Feed", notifConnected, Modifier.weight(1f)) {
+                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    StatusChipPill("Notifications", notifConnected, Modifier.weight(1f)) { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
                     StatusChipPill("Unrestricted BG", true, Modifier.weight(1f)) {
                         runCatching {
                             context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
                         }
+                    }
+                    StatusChipPill("Accessibility", accConnected, Modifier.weight(1f)) {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     }
                 }
                 Spacer(Modifier.height(22.dp))
@@ -624,24 +816,24 @@ fun SettingsScreen(
                         onRequestMicPermission()
                         viewModel.startJarvisLiveCall()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = CosmicColors.Pearl, contentColor = CosmicColors.Obsidian),
+                    colors = ButtonDefaults.buttonColors(containerColor = CosmicColors.ArcCyan, contentColor = CosmicColors.Obsidian),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Start Live Voice Call (${profile.liveVoiceModel})", fontWeight = FontWeight.SemiBold)
+                    Text("Launch J.A.R.V.I.S. Live Voice (${profile.liveVoiceModel})", fontWeight = FontWeight.Bold)
                 }
 
                 CleanToggleRow(
-                    title = "Studio Neural Voice (Gemini / OpenAI TTS)",
-                    subtitle = "Natural human speech instead of robotic Android TTS",
+                    title = "Neural Studio Voice (Gemini / OpenAI TTS)",
+                    subtitle = "Natural human voice instead of robotic Android TTS",
                     checked = profile.useNeuralTts
                 ) { v -> viewModel.updateProfile { it.copy(useNeuralTts = v) } }
 
                 CleanToggleRow(
                     title = "Auto-Speak Voice Dictation Replies",
-                    subtitle = "Automatically read aloud replies to voice prompts",
+                    subtitle = "Read replies aloud automatically after voice commands",
                     checked = profile.voiceReplyEnabled
                 ) { v -> viewModel.updateProfile { it.copy(voiceReplyEnabled = v) } }
 
@@ -655,11 +847,11 @@ fun SettingsScreen(
                                 .fillMaxWidth()
                                 .refinedCard(
                                     cornerRadius = 12.dp,
-                                    borderColor = if (selected) CosmicColors.Pearl.copy(alpha = 0.6f) else CosmicColors.GlassBorder
+                                    borderColor = if (selected) CosmicColors.ArcCyan else CosmicColors.GlassBorder
                                 )
                                 .clickable {
                                     viewModel.updateProfile { it.copy(neuralVoiceName = v.voiceName) }
-                                    viewModel.showToast("Selected ${v.voiceName}")
+                                    viewModel.showToast("Voice persona: ${v.voiceName}")
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
@@ -668,7 +860,7 @@ fun SettingsScreen(
                                 Text(v.tagline, color = CosmicColors.TextMuted, fontSize = 11.5.sp)
                             }
                             if (selected) {
-                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(CosmicColors.AccentMint))
+                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(CosmicColors.ArcCyan))
                             }
                         }
                     }
@@ -676,12 +868,12 @@ fun SettingsScreen(
 
                 OutlinedButton(
                     onClick = {
-                        viewModel.speakMessageAloud("Hello ${profile.userName}. All systems are online and ready whenever you need me.")
+                        viewModel.speakMessageAloud("Good day, ${profile.userName}. All J.A.R.V.I.S. systems are online and at your command.")
                     },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().height(46.dp)
                 ) {
-                    Icon(Icons.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp), tint = CosmicColors.TextPrimary)
+                    Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp), tint = CosmicColors.ArcCyan)
                     Spacer(Modifier.width(8.dp))
                     Text("Preview ${profile.neuralVoiceName} Voice", color = CosmicColors.TextPrimary)
                 }
@@ -698,11 +890,49 @@ fun SettingsScreen(
                     onClick = { viewModel.triggerProactiveCheckInNow() },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().height(46.dp)
-                ) { Text("Test Companion Check-in Now", color = CosmicColors.TextPrimary) }
+                ) { Text("Run Proactive Check-in Now", color = CosmicColors.TextPrimary) }
 
                 Spacer(Modifier.height(22.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun DiagnosticLedRow(label: String, value: String, online: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(CosmicColors.DeepSpace.copy(alpha = 0.7f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(if (online) CosmicColors.AccentMint else CosmicColors.StarkGold)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = label,
+                color = CosmicColors.TextSecondary,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Text(
+            text = value,
+            color = if (online) CosmicColors.ArcCyan else CosmicColors.StarkGold,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 
@@ -712,12 +942,12 @@ private fun SettingsMenuRow(icon: ImageVector, iconTint: Color, title: String, s
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 14.dp)
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(iconTint.copy(alpha = 0.14f))) {
-            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(iconTint.copy(alpha = 0.14f))) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(19.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = CosmicColors.TextPrimary, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+            Text(title, color = CosmicColors.TextPrimary, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
             Text(subtitle, color = CosmicColors.TextSecondary, fontSize = 12.sp)
         }
         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = CosmicColors.TextMuted, modifier = Modifier.size(20.dp))
@@ -729,9 +959,15 @@ private fun StatusChipPill(label: String, active: Boolean, modifier: Modifier = 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
-        modifier = modifier.refinedCard(cornerRadius = 14.dp).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 11.dp)
+        modifier = modifier
+            .refinedCard(
+                cornerRadius = 14.dp,
+                borderColor = if (active) CosmicColors.ArcCyan.copy(alpha = 0.55f) else CosmicColors.GlassBorder
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp)
     ) {
-        Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(if (active) CosmicColors.AccentMint else CosmicColors.TextMuted))
+        Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(if (active) CosmicColors.AccentMint else CosmicColors.StarkGold))
         Spacer(Modifier.width(8.dp))
         Text(label, color = CosmicColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
     }
@@ -745,6 +981,13 @@ private fun CleanToggleRow(title: String, subtitle: String, checked: Boolean, on
             Text(subtitle, color = CosmicColors.TextSecondary, fontSize = 12.sp)
         }
         Spacer(Modifier.width(10.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = CosmicColors.Obsidian,
+                checkedTrackColor = CosmicColors.ArcCyan
+            )
+        )
     }
 }

@@ -1,7 +1,6 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Aether AI</string>
-    <string name="accessibility_service_label">Aether AI Phone Control (Approval-Gated)</string>
-    <string name="accessibility_service_description">Allows your personal AI assistant to inspect the screen and perform taps, swipes, typing, and navigation ONLY when you explicitly approve each phone-control action.</string>
-    <string name="notification_listener_label">Aether AI Notification Reader</string>
+    <string name="app_name">J.A.R.V.I.S.</string>
+    <string name="accessibility_service_label">J.A.R.V.I.S. Phone Control Engine</string>
+    <string name="accessibility_service_description">Enables J.A.R.V.I.S. to see your screen, open apps, tap buttons, scroll, type text, and navigate your phone on your command.</string>
+    <string name="notification_listener_label">J.A.R.V.I.S. Notification Feed</string>
 </resources>

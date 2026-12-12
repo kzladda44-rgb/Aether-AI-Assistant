@@ -34,23 +34,48 @@ import org.junit.Test
 class AetherCoreTests {
 
     @Test
-    fun phoneControlAlwaysRequiresApprovalUnderEveryInAppMode() {
-        for (mode in InAppApprovalMode.entries) {
-            val result = ApprovalPolicyEngine.evaluate(mode, ActionDomain.PHONE_CONTROL)
-            assertEquals("Phone control MUST always require approval even in $mode", ApprovalDecision.REQUIRE_APPROVAL, result.decision)
-            assertTrue(result.isPhoneControl)
-        }
+    fun fullAutonomyApprovesPhoneControlAndAlwaysAskGatesIt() {
+        val noApproval = ApprovalPolicyEngine.evaluate(InAppApprovalMode.NO_APPROVAL, ActionDomain.PHONE_CONTROL)
+        assertEquals(ApprovalDecision.AUTO_APPROVE, noApproval.decision)
+        assertTrue(noApproval.isPhoneControl)
+
+        val balanced = ApprovalPolicyEngine.evaluate(InAppApprovalMode.FEW_APPROVAL, ActionDomain.PHONE_CONTROL)
+        assertEquals(ApprovalDecision.AUTO_APPROVE, balanced.decision)
+        assertTrue(balanced.isPhoneControl)
+
+        val alwaysAsk = ApprovalPolicyEngine.evaluate(InAppApprovalMode.ALWAYS_REQUIRE_APPROVAL, ActionDomain.PHONE_CONTROL)
+        assertEquals(ApprovalDecision.REQUIRE_APPROVAL, alwaysAsk.decision)
+        assertTrue(alwaysAsk.isPhoneControl)
     }
 
     @Test
     fun allPhoneToolsClassifyAsPhoneControlDomain() {
         val phoneTools = listOf(
-            "phone_inspect_screen", "phone_open_app", "phone_tap", "phone_click_text",
-            "phone_swipe", "phone_type_text", "phone_system_action", "phone_read_notifications"
+            "phone_get_device_status", "phone_toggle_flashlight", "phone_set_volume",
+            "phone_media_control", "phone_set_alarm", "phone_set_timer", "phone_call",
+            "phone_send_sms", "phone_whatsapp_message", "phone_maps_navigate",
+            "phone_youtube_search", "phone_open_settings", "phone_set_clipboard",
+            "phone_get_clipboard", "phone_see_screen", "phone_inspect_screen",
+            "phone_open_app", "phone_tap_element", "phone_tap", "phone_click_text",
+            "phone_scroll", "phone_swipe", "phone_type_text", "phone_system_action",
+            "phone_read_notifications"
         )
         phoneTools.forEach { tool ->
             assertEquals(ActionDomain.PHONE_CONTROL, AgentOrchestrator.classifyToolDomain(tool))
         }
+    }
+
+    @Test
+    fun liveVoiceToolsPrioritizeInstantPhoneControlAndVision() {
+        val names = AgentOrchestrator.buildLiveVoiceToolSpecs().map { it.name }.toSet()
+        assertTrue("phone_toggle_flashlight" in names)
+        assertTrue("phone_set_volume" in names)
+        assertTrue("phone_open_app" in names)
+        assertTrue("phone_see_screen" in names)
+        assertTrue("phone_youtube_search" in names)
+        assertTrue("phone_maps_navigate" in names)
+        assertTrue("web_search" in names)
+        assertTrue("save_memory" in names)
     }
 
     @Test

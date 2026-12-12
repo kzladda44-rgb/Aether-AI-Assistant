@@ -1,16 +1,10 @@
 package com.aether.ai.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,10 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -68,13 +60,12 @@ import com.aether.ai.data.prefs.NeuralVoice
 import com.aether.ai.triggers.LiveConnectionState
 import com.aether.ai.ui.AetherViewModel
 import com.aether.ai.ui.theme.CosmicColors
+import com.aether.ai.ui.theme.JarvisArcReactor
 import com.aether.ai.ui.theme.refinedCard
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
- * Immersive full-screen real-time Jarvis Live Voice HUD.
- * Driven by live 16kHz mic audio energy and 24kHz Gemini Live neural speech playback.
+ * Full-screen Stark J.A.R.V.I.S. Real-Time Live Voice HUD.
+ * Audio-reactive holographic Arc Reactor responding to 16kHz mic input & 24kHz Gemini Live neural speech.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,15 +82,23 @@ fun JarvisLiveOverlay(viewModel: AetherViewModel) {
         }
     }
 
+    val targetEnergy = when (liveState.connectionState) {
+        LiveConnectionState.SPEAKING -> liveState.speakerLevel.coerceAtLeast(0.25f)
+        LiveConnectionState.LISTENING -> liveState.micLevel
+        LiveConnectionState.THINKING_OR_TOOL -> 0.55f
+        else -> 0.12f
+    }
+    val smoothEnergy by animateFloatAsState(targetValue = targetEnergy, animationSpec = tween(80), label = "live_energy")
+
     AnimatedVisibility(
         visible = liveState.isActive,
-        enter = fadeIn(tween(260)),
-        exit = fadeOut(tween(220))
+        enter = fadeIn(tween(240)),
+        exit = fadeOut(tween(200))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF060609))
+                .background(CosmicColors.Obsidian)
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
@@ -107,7 +106,6 @@ fun JarvisLiveOverlay(viewModel: AetherViewModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
-                // ---------- TOP BAR ----------
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -115,15 +113,18 @@ fun JarvisLiveOverlay(viewModel: AetherViewModel) {
                 ) {
                     Column {
                         Text(
-                            text = "${profile.assistantName} Live",
-                            color = CosmicColors.TextPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 18.sp
+                            text = "${profile.assistantName.uppercase()} // LIVE UPLINK",
+                            color = CosmicColors.ArcCyan,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            letterSpacing = 1.4.sp
                         )
                         Text(
                             text = liveState.activeModel.ifBlank { profile.liveVoiceModel },
                             color = CosmicColors.TextMuted,
-                            fontSize = 12.sp
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp
                         )
                     }
 
@@ -132,106 +133,93 @@ fun JarvisLiveOverlay(viewModel: AetherViewModel) {
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(CosmicColors.SurfaceCard)
-                            .border(0.75.dp, CosmicColors.GlassBorder, RoundedCornerShape(50))
+                            .border(0.85.dp, CosmicColors.GlassBorder, RoundedCornerShape(50))
                             .clickable { showVoicePicker = true }
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
-                        Icon(
-                            Icons.Rounded.RecordVoiceOver,
-                            contentDescription = null,
-                            tint = CosmicColors.AccentSky,
-                            modifier = Modifier.size(15.dp)
-                        )
+                        Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, tint = CosmicColors.ArcCyan, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(liveState.voiceName, color = CosmicColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                     }
                 }
 
-                // Inline Phone Control Approval if Jarvis asks to touch phone during Live Call
                 pendingApprovals.firstOrNull()?.let { approval ->
                     Spacer(Modifier.height(12.dp))
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .refinedCard(
-                                cornerRadius = 16.dp,
-                                borderColor = CosmicColors.AccentAmber.copy(alpha = 0.6f),
-                                fillColor = CosmicColors.SurfaceElevated
-                            )
+                            .refinedCard(cornerRadius = 14.dp, borderColor = CosmicColors.StarkGold, fillColor = CosmicColors.SurfaceElevated)
                             .padding(14.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = CosmicColors.AccentAmber, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = CosmicColors.StarkGold, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(
-                                if (approval.isPhoneControl) "Phone Control Approval" else "Action Approval",
-                                color = CosmicColors.AccentAmber,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Text("CONFIRM ACTION", color = CosmicColors.StarkGold, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(approval.details, color = CosmicColors.TextPrimary, fontSize = 13.5.sp)
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(
-                                onClick = { viewModel.resolveApproval(approval.id, false) },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Deny", color = CosmicColors.TextSecondary) }
+                            OutlinedButton(onClick = { viewModel.resolveApproval(approval.id, false) }, modifier = Modifier.weight(1f)) {
+                                Text("Deny", color = CosmicColors.TextSecondary)
+                            }
                             Button(
                                 onClick = { viewModel.resolveApproval(approval.id, true) },
-                                colors = ButtonDefaults.buttonColors(containerColor = CosmicColors.AccentAmber, contentColor = CosmicColors.Obsidian),
+                                colors = ButtonDefaults.buttonColors(containerColor = CosmicColors.ArcCyan, contentColor = CosmicColors.Obsidian),
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Approve", fontWeight = FontWeight.SemiBold) }
+                            ) { Text("Execute", fontWeight = FontWeight.Bold) }
                         }
                     }
                 }
 
                 Spacer(Modifier.height(22.dp))
 
-                // ---------- AUDIO-REACTIVE JARVIS NEURAL CORE ----------
-                JarvisNeuralCoreVisualizer(
-                    connectionState = liveState.connectionState,
-                    micLevel = liveState.micLevel,
-                    speakerLevel = liveState.speakerLevel,
-                    modifier = Modifier.size(220.dp)
+                // Giant Audio-Reactive Stark Arc Reactor Core
+                val corePrimary = when (liveState.connectionState) {
+                    LiveConnectionState.THINKING_OR_TOOL -> CosmicColors.StarkGold
+                    LiveConnectionState.ERROR -> CosmicColors.AccentCoral
+                    else -> CosmicColors.ArcCyan
+                }
+                JarvisArcReactor(
+                    primaryColor = corePrimary,
+                    secondaryColor = if (liveState.connectionState == LiveConnectionState.SPEAKING) Color.White else CosmicColors.StarkGold,
+                    energy = smoothEnergy,
+                    isActive = liveState.connectionState == LiveConnectionState.SPEAKING || liveState.connectionState == LiveConnectionState.THINKING_OR_TOOL,
+                    modifier = Modifier.size(236.dp)
                 )
 
                 Spacer(Modifier.height(14.dp))
 
-                // Live State Label
                 val statusLabel = when {
-                    liveState.activeToolLabel.isNotBlank() -> "Running ${liveState.activeToolLabel}..."
-                    liveState.connectionState == LiveConnectionState.CONNECTING -> "Connecting to Gemini Live..."
-                    liveState.connectionState == LiveConnectionState.SPEAKING -> "${profile.assistantName} is speaking"
-                    liveState.connectionState == LiveConnectionState.THINKING_OR_TOOL -> "Thinking..."
-                    liveState.connectionState == LiveConnectionState.ERROR -> liveState.errorMessage.ifBlank { "Connection failed" }
-                    liveState.isMuted -> "Microphone muted"
-                    else -> "Listening — speak naturally, interrupt anytime"
+                    liveState.activeToolLabel.isNotBlank() -> "EXECUTING: ${liveState.activeToolLabel.uppercase()}"
+                    liveState.connectionState == LiveConnectionState.CONNECTING -> "ESTABLISHING LIVE LINK..."
+                    liveState.connectionState == LiveConnectionState.SPEAKING -> "${profile.assistantName.uppercase()} SPEAKING"
+                    liveState.connectionState == LiveConnectionState.THINKING_OR_TOOL -> "PROCESSING..."
+                    liveState.connectionState == LiveConnectionState.ERROR -> liveState.errorMessage.ifBlank { "UPLINK ERROR" }
+                    liveState.isMuted -> "MICROPHONE MUTED"
+                    else -> "LISTENING — SPEAK NATURALLY"
                 }
 
                 Text(
                     text = statusLabel,
-                    color = if (liveState.connectionState == LiveConnectionState.ERROR) CosmicColors.AccentCoral else CosmicColors.TextSecondary,
-                    fontSize = 13.5.sp,
+                    color = if (liveState.connectionState == LiveConnectionState.ERROR) CosmicColors.AccentCoral else CosmicColors.ArcCyan,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    letterSpacing = 1.sp,
                     textAlign = TextAlign.Center
                 )
 
                 if (liveState.connectionState == LiveConnectionState.ERROR) {
                     Spacer(Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = { viewModel.startJarvisLiveCall() },
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = CosmicColors.TextPrimary)
+                    OutlinedButton(onClick = { viewModel.startJarvisLiveCall() }, shape = RoundedCornerShape(50)) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = CosmicColors.ArcCyan)
                         Spacer(Modifier.width(6.dp))
-                        Text("Reconnect", color = CosmicColors.TextPrimary)
+                        Text("Reconnect", color = CosmicColors.ArcCyan)
                     }
                 }
 
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
 
-                // ---------- LIVE SUBTITLES & CONVERSATION FEED ----------
                 LazyColumn(
                     state = transcriptState,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -281,33 +269,30 @@ fun JarvisLiveOverlay(viewModel: AetherViewModel) {
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
 
-                // ---------- BOTTOM CALL CONTROLS ----------
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(26.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(bottom = 12.dp)
                 ) {
-                    // Mute / Unmute Mic
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(58.dp)
                             .clip(CircleShape)
-                            .background(if (liveState.isMuted) CosmicColors.Pearl else CosmicColors.SurfaceElevated)
-                            .border(0.75.dp, CosmicColors.HairlineStrong, CircleShape)
+                            .background(if (liveState.isMuted) CosmicColors.ArcCyan else CosmicColors.SurfaceElevated)
+                            .border(1.dp, CosmicColors.HairlineStrong, CircleShape)
                             .clickable { viewModel.toggleLiveMute() }
                     ) {
                         Icon(
                             imageVector = if (liveState.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                             contentDescription = "Mute",
-                            tint = if (liveState.isMuted) CosmicColors.Obsidian else CosmicColors.TextPrimary,
+                            tint = if (liveState.isMuted) CosmicColors.Obsidian else CosmicColors.ArcCyan,
                             modifier = Modifier.size(24.dp)
                         )
                     }
 
-                    // End Call
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -316,30 +301,19 @@ fun JarvisLiveOverlay(viewModel: AetherViewModel) {
                             .background(CosmicColors.AccentCoral)
                             .clickable { viewModel.stopJarvisLiveCall() }
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CallEnd,
-                            contentDescription = "End Live Call",
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp)
-                        )
+                        Icon(Icons.Rounded.CallEnd, contentDescription = "End Live Link", tint = Color.White, modifier = Modifier.size(28.dp))
                     }
 
-                    // Switch Voice
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(58.dp)
                             .clip(CircleShape)
                             .background(CosmicColors.SurfaceElevated)
-                            .border(0.75.dp, CosmicColors.HairlineStrong, CircleShape)
+                            .border(1.dp, CosmicColors.HairlineStrong, CircleShape)
                             .clickable { showVoicePicker = true }
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.RecordVoiceOver,
-                            contentDescription = "Switch Voice",
-                            tint = CosmicColors.TextPrimary,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        Icon(Icons.Rounded.RecordVoiceOver, contentDescription = "Voice", tint = CosmicColors.ArcCyan, modifier = Modifier.size(24.dp))
                     }
                 }
             }
@@ -347,132 +321,28 @@ fun JarvisLiveOverlay(viewModel: AetherViewModel) {
     }
 
     if (showVoicePicker) {
-        ModalBottomSheet(
-            onDismissRequest = { showVoicePicker = false },
-            containerColor = CosmicColors.DeepSpace
-        ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
-            ) {
-                Text("Select Neural Voice", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+        ModalBottomSheet(onDismissRequest = { showVoicePicker = false }, containerColor = CosmicColors.DeepSpace) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Text("Select J.A.R.V.I.S. Voice", color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                 NeuralVoice.entries.forEach { v ->
                     val selected = profile.neuralVoiceName.equals(v.voiceName, ignoreCase = true)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .refinedCard(
-                                cornerRadius = 14.dp,
-                                borderColor = if (selected) CosmicColors.Pearl.copy(alpha = 0.6f) else CosmicColors.GlassBorder
-                            )
-                            .clickable {
-                                showVoicePicker = false
-                                viewModel.switchLiveVoice(v.voiceName)
-                            }
+                            .refinedCard(cornerRadius = 14.dp, borderColor = if (selected) CosmicColors.ArcCyan else CosmicColors.GlassBorder)
+                            .clickable { showVoicePicker = false; viewModel.switchLiveVoice(v.voiceName) }
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(v.voiceName, color = CosmicColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp)
                             Text(v.tagline, color = CosmicColors.TextSecondary, fontSize = 12.sp)
                         }
-                        if (selected) {
-                            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(CosmicColors.AccentMint))
-                        }
+                        if (selected) Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(CosmicColors.ArcCyan))
                     }
                 }
                 Spacer(Modifier.height(22.dp))
             }
         }
-    }
-}
-
-@Composable
-private fun JarvisNeuralCoreVisualizer(
-    connectionState: LiveConnectionState,
-    micLevel: Float,
-    speakerLevel: Float,
-    modifier: Modifier = Modifier
-) {
-    val energyRaw = when (connectionState) {
-        LiveConnectionState.SPEAKING -> speakerLevel.coerceAtLeast(0.18f)
-        LiveConnectionState.LISTENING -> micLevel
-        LiveConnectionState.THINKING_OR_TOOL -> 0.35f
-        LiveConnectionState.CONNECTING -> 0.12f
-        else -> 0f
-    }
-    val smoothEnergy by animateFloatAsState(
-        targetValue = energyRaw,
-        animationSpec = tween(90),
-        label = "audio_energy"
-    )
-
-    val infinite = rememberInfiniteTransition(label = "jarvis_core")
-    val orbit by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2 * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
-        label = "orbit"
-    )
-
-    val primaryGlow = when (connectionState) {
-        LiveConnectionState.SPEAKING -> CosmicColors.AccentSky
-        LiveConnectionState.THINKING_OR_TOOL -> CosmicColors.AccentAmber
-        LiveConnectionState.ERROR -> CosmicColors.AccentCoral
-        else -> CosmicColors.AccentIris
-    }
-
-    Canvas(modifier = modifier) {
-        val maxR = size.minDimension / 2f
-        val coreR = maxR * (0.46f + smoothEnergy * 0.22f)
-        val dx = cos(orbit) * coreR * 0.28f
-        val dy = sin(orbit) * coreR * 0.28f
-
-        // Outer reactive halo wave
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(primaryGlow.copy(alpha = 0.28f + smoothEnergy * 0.25f), Color.Transparent),
-                center = center,
-                radius = maxR * (0.82f + smoothEnergy * 0.18f)
-            ),
-            radius = maxR * (0.82f + smoothEnergy * 0.18f)
-        )
-
-        // Two subtle orbital Jarvis HUD rings
-        drawCircle(
-            color = primaryGlow.copy(alpha = 0.24f + smoothEnergy * 0.25f),
-            radius = coreR * 1.24f,
-            style = Stroke(width = 1.2.dp.toPx())
-        )
-        drawCircle(
-            color = Color.White.copy(alpha = 0.12f),
-            radius = coreR * 1.44f,
-            style = Stroke(width = 0.8.dp.toPx())
-        )
-
-        // Luminous fluid inner sphere
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.96f),
-                    primaryGlow.copy(alpha = 0.85f),
-                    CosmicColors.AccentIris.copy(alpha = 0.55f),
-                    Color(0xFF0A0A12)
-                ),
-                center = Offset(center.x - coreR * 0.2f + dx * 0.5f, center.y - coreR * 0.2f + dy * 0.5f),
-                radius = coreR * 1.25f
-            ),
-            radius = coreR
-        )
-
-        // Secondary drifting specular core
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(CosmicColors.AccentSky.copy(alpha = 0.55f), Color.Transparent),
-                center = Offset(center.x + dx, center.y + dy),
-                radius = coreR * 0.78f
-            ),
-            radius = coreR * 0.75f
-        )
     }
 }

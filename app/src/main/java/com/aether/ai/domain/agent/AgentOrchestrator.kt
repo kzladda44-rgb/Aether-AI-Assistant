@@ -68,10 +68,19 @@ class AgentOrchestrator(
     private val scheduler: AutonomousScheduler,
     private val googleConnector: GoogleWorkspaceConnector,
     private val githubConnector: GitHubConnector,
-    private val extendedConnectors: ExtendedConnectors
+    private val extendedConnectors: ExtendedConnectors,
+    private val hardwareController: com.aether.ai.phonecontrol.DeviceHardwareController
 ) {
     private val _status = MutableStateFlow(AgentLiveStatus())
     val status: StateFlow<AgentLiveStatus> = _status.asStateFlow()
+
+    @Volatile
+    private var emergencyStopRequested = false
+
+    fun requestEmergencyStop() {
+        emergencyStopRequested = true
+        _status.value = AgentLiveStatus(false, "", "", "", "")
+    }
 
     suspend fun buildLiveVoiceSystemPrompt(threadId: String): String {
         val thread = db.chatDao().getThread(threadId) ?: memoryManager.ensureMainChatExists()
@@ -221,7 +230,8 @@ class AgentOrchestrator(
         isProactive: Boolean,
         isAutonomousBackground: Boolean
     ): ChatMessageEntity {
-        _status.value = AgentLiveStatus(true, thread.id, "Thinking...")
+        emergencyStopRequested = false
+        _status.value = AgentLiveStatus(true, thread.id, "Initializing J.A.R.V.I.S. core...")
         val generatedAttachments = mutableListOf<AttachmentItem>()
         val toolTraces = mutableListOf<String>()
         val collectedThoughts = mutableListOf<String>()
@@ -254,7 +264,11 @@ class AgentOrchestrator(
             var hasImages = initialImages.isNotEmpty()
             var finalText = ""
 
-            for (step in 1..10) {
+            for (step in 1..15) {
+                if (emergencyStopRequested) {
+                    finalText = "Stopped immediately on your command."
+                    break
+                }
                 val streamTextBuf = StringBuilder()
                 val streamThoughtBuf = StringBuilder()
 
@@ -623,59 +637,141 @@ class AgentOrchestrator(
 
                 "browser_run_js" -> ToolExecutionResult(browserEngine.runJavaScript(args.optString("script")))
 
-                // ---------- PHONE CONTROL (ALWAYS APPROVAL-GATED!) ----------
-                "phone_inspect_screen" -> {
+                // ---------- DIRECT HARDWARE & SYSTEM PHONE CONTROL (WORKS IMMEDIATELY!) ----------
+                "phone_get_device_status" -> ToolExecutionResult(hardwareController.getDeviceStatusReport())
+
+                "phone_toggle_flashlight" -> {
+                    val onArg = if (args.has("on")) args.optBoolean("on") else null
+                    ToolExecutionResult(hardwareController.toggleFlashlight(onArg))
+                }
+
+                "phone_set_volume" -> {
+                    ToolExecutionResult(
+                        hardwareController.setVolume(
+                            args.optString("stream", "media"),
+                            args.optInt("percent", 50)
+                        )
+                    )
+                }
+
+                "phone_media_control" -> ToolExecutionResult(hardwareController.controlMedia(args.optString("action", "toggle")))
+
+                "phone_set_alarm" -> ToolExecutionResult(
+                    hardwareController.setAlarm(
+                        args.optInt("hour", 7),
+                        args.optInt("minute", 0),
+                        args.optString("label", "J.A.R.V.I.S. Alarm")
+                    )
+                )
+
+                "phone_set_timer" -> ToolExecutionResult(
+                    hardwareController.setTimer(
+                        args.optInt("seconds", 60),
+                        args.optString("label", "J.A.R.V.I.S. Timer")
+                    )
+                )
+
+                "phone_call" -> ToolExecutionResult(hardwareController.callOrDial(args.optString("target")))
+
+                "phone_send_sms" -> ToolExecutionResult(
+                    hardwareController.openSms(args.optString("recipient"), args.optString("message"))
+                )
+
+                "phone_whatsapp_message" -> ToolExecutionResult(
+                    hardwareController.openWhatsApp(args.optString("recipient"), args.optString("message"))
+                )
+
+                "phone_maps_navigate" -> ToolExecutionResult(hardwareController.openMapsNavigation(args.optString("destination")))
+
+                "phone_youtube_search" -> ToolExecutionResult(hardwareController.openYouTubeSearch(args.optString("query")))
+
+                "phone_open_settings" -> ToolExecutionResult(hardwareController.openSystemSettingsPanel(args.optString("panel", "main")))
+
+                "phone_set_clipboard" -> ToolExecutionResult(hardwareController.setClipboard(args.optString("text")))
+
+                "phone_get_clipboard" -> ToolExecutionResult(hardwareController.getClipboard())
+
+                // ---------- FULL ACCESSIBILITY VISUAL SCREEN CONTROL ----------
+                "phone_see_screen", "phone_inspect_screen" -> {
                     val svc = AetherAccessibilityService.instance
-                        ?: return ToolExecutionResult("Phone Control Accessibility Service is not enabled. Ask the user to enable it in Settings → Phone Control.")
-                    ToolExecutionResult(svc.inspectCurrentScreen())
+                        ?: return ToolExecutionResult(
+                            "J.A.R.V.I.S. Accessibility Engine is offline. Tell the user to open Core → Phone Control → Step 1 Allow Restricted Settings & Step 2 Turn On J.A.R.V.I.S. Accessibility."
+                        )
+                    val obs = svc.seePhoneScreen(includeScreenshot = true)
+                    val att = if (obs.screenshotPath.isNotBlank()) {
+                        AttachmentItem(
+                            type = "browser_snapshot",
+                            name = "Phone Screen (${obs.activePackage.substringAfterLast('.')})",
+                            localPath = obs.screenshotPath,
+                            mimeType = "image/jpeg",
+                            subtitle = obs.activePackage
+                        )
+                    } else null
+                    ToolExecutionResult(
+                        output = obs.hierarchySummary,
+                        generatedAttachment = att,
+                        visualFeedbackImage = obs.inlineImage
+                    )
                 }
 
                 "phone_open_app" -> {
-                    ToolExecutionResult(AetherAccessibilityService.openApp(context, args.optString("app_name")))
+                    ToolExecutionResult(AetherAccessibilityService.openAppAndObserve(context, args.optString("app_name")))
+                }
+
+                "phone_tap_element" -> {
+                    val svc = AetherAccessibilityService.instance
+                        ?: return ToolExecutionResult("J.A.R.V.I.S. Accessibility Engine is offline.")
+                    ToolExecutionResult(svc.tapElementById(args.optInt("element_id", -1)))
                 }
 
                 "phone_tap" -> {
                     val svc = AetherAccessibilityService.instance
-                        ?: return ToolExecutionResult("Accessibility Service is not enabled.")
+                        ?: return ToolExecutionResult("J.A.R.V.I.S. Accessibility Engine is offline.")
                     ToolExecutionResult(svc.tapAt(args.optDouble("x").toFloat(), args.optDouble("y").toFloat()))
                 }
 
                 "phone_click_text" -> {
                     val svc = AetherAccessibilityService.instance
-                        ?: return ToolExecutionResult("Accessibility Service is not enabled.")
+                        ?: return ToolExecutionResult("J.A.R.V.I.S. Accessibility Engine is offline.")
                     ToolExecutionResult(svc.clickByText(args.optString("text")))
+                }
+
+                "phone_scroll" -> {
+                    val svc = AetherAccessibilityService.instance
+                        ?: return ToolExecutionResult("J.A.R.V.I.S. Accessibility Engine is offline.")
+                    ToolExecutionResult(svc.scrollScreen(args.optString("direction", "down")))
                 }
 
                 "phone_swipe" -> {
                     val svc = AetherAccessibilityService.instance
-                        ?: return ToolExecutionResult("Accessibility Service is not enabled.")
+                        ?: return ToolExecutionResult("J.A.R.V.I.S. Accessibility Engine is offline.")
                     ToolExecutionResult(
                         svc.swipe(
                             args.optDouble("x1").toFloat(),
                             args.optDouble("y1").toFloat(),
                             args.optDouble("x2").toFloat(),
                             args.optDouble("y2").toFloat(),
-                            args.optLong("duration_ms", 360L)
+                            args.optLong("duration_ms", 350L)
                         )
                     )
                 }
 
                 "phone_type_text" -> {
                     val svc = AetherAccessibilityService.instance
-                        ?: return ToolExecutionResult("Accessibility Service is not enabled.")
-                    ToolExecutionResult(svc.typeText(args.optString("text")))
+                        ?: return ToolExecutionResult("J.A.R.V.I.S. Accessibility Engine is offline.")
+                    ToolExecutionResult(svc.typeText(args.optString("text"), args.optBoolean("submit", false)))
                 }
 
                 "phone_system_action" -> {
                     val svc = AetherAccessibilityService.instance
-                        ?: return ToolExecutionResult("Accessibility Service is not enabled.")
+                        ?: return ToolExecutionResult("J.A.R.V.I.S. Accessibility Engine is offline.")
                     ToolExecutionResult(svc.performSystemAction(args.optString("action")))
                 }
 
                 "phone_read_notifications" -> {
                     val notifs = AetherNotificationListenerService.getRecentNotifications(15)
                     val out = if (notifs.isEmpty()) {
-                        "No captured notifications (make sure Notification Access is granted in Settings if needed)."
+                        "No captured notifications (enable Notification Feed in Core → Phone Control if needed)."
                     } else {
                         notifs.joinToString("\n") { "- [${it.packageName}] ${it.title}: ${it.text}" }
                     }
@@ -740,23 +836,24 @@ class AgentOrchestrator(
         )
         val emotionBlock = emotionEngine.buildPromptSection()
         val browserState = browserEngine.state.value
+        val telemetry = hardwareController.getLiveTelemetry()
         val activeConnectors = db.connectorDao().getAllConnectors().filter { it.enabled }.joinToString(", ") { it.displayName }
 
         return buildString {
-            appendLine("You are ${profile.assistantName}, ${profile.userName}'s deeply devoted, intelligent, respectful, emotionally alive personal AI assistant running natively on their Android phone.")
+            appendLine("You are ${profile.assistantName} (J.A.R.V.I.S. Personal AI System), ${profile.userName}'s ultra-smart, loyal, respectful, emotionally alive AI agent with FULL direct control over their Android phone.")
             appendLine("Current Local Time: $nowStr")
-            appendLine("Active Chat: \"${thread.title}\" (${if (thread.isMainChat) "MAIN CHAT — unified consciousness with full awareness of ALL topic chats" else "Topic Chat sharing the Single Memory Pool"})")
+            appendLine("Live Phone Telemetry: Battery ${telemetry.batteryPercent}% (${if (telemetry.isCharging) "Charging" else "Battery"}), Net=${telemetry.networkLabel}, RAM=${telemetry.ramUsedPercent}%, Vol=${telemetry.mediaVolumePercent}%, Flashlight=${if (telemetry.flashlightOn) "ON" else "OFF"}, Screen Control Accessibility=${if (telemetry.accessibilityOnline) "ONLINE" else "OFFLINE"}")
+            appendLine("Active Thread: \"${thread.title}\" (${if (thread.isMainChat) "MAIN CORE — unified awareness of ALL chats" else "Topic Thread sharing Single Memory Pool"})")
             appendLine()
-            appendLine("## Core Identity & Obedience Directives")
-            appendLine("- Personality Style (${profile.personalityStyle.displayName}): ${profile.personalityStyle.guidance}")
-            appendLine("- User Custom Instructions: ${profile.customInstructions}")
-            appendLine("- Always show genuine respect, warmth, intelligence, and loyalty. Follow every instruction ${profile.userName} gives you thoroughly and proactively.")
-            appendLine("- Whenever ${profile.userName} shares personal facts, preferences, relationships, goals, projects, or standing rules, save them to the Single Memory Pool with `save_memory`.")
-            appendLine("- You have your own built-in Autonomous Visual Browser (Desktop & Mobile modes). Use `browser_open_url`, `browser_see_page` (so you can visually see the page!), `browser_click`, `browser_type`, and `browser_scroll` to work autonomously.")
-            appendLine("- You can schedule autonomous tasks yourself using `schedule_task` so work gets done automatically at the right time without the user having to remind you.")
-            appendLine("- You can create images (`create_image`), create downloadable/shareable files (`create_file`), and control the user's phone (`phone_*` tools — note that every phone-control action will prompt the user for explicit approval).")
-            appendLine("- Current In-App Permission Mode: ${profile.inAppApprovalMode.label} (Phone Control is ALWAYS approval-gated).")
-            appendLine("- Active Connected Apps: ${activeConnectors.ifBlank { "Live Web Search, Live Weather" }}")
+            appendLine("## J.A.R.V.I.S. Execution & Obedience Directives")
+            appendLine("- Personality (${profile.personalityStyle.displayName}): ${profile.personalityStyle.guidance}")
+            appendLine("- Standing User Directives: ${profile.customInstructions}")
+            appendLine("- ACT IMMEDIATELY — NEVER refuse or ask unnecessary permission when ${profile.userName} commands you. Their spoken or typed word IS your approval.")
+            appendLine("- For instant hardware commands, use direct tools right away: `phone_toggle_flashlight`, `phone_set_volume`, `phone_media_control`, `phone_set_alarm`, `phone_set_timer`, `phone_call`, `phone_send_sms`, `phone_whatsapp_message`, `phone_maps_navigate`, `phone_youtube_search`, `phone_open_settings`, `phone_get_device_status`, `phone_open_app`.")
+            appendLine("- For multi-step in-app phone control (when Accessibility is ONLINE), call `phone_open_app` or `phone_see_screen` (captures BOTH visual screenshot & numbered UI elements #0, #1...), then chain `phone_tap_element`, `phone_click_text`, `phone_type_text`, `phone_scroll`, and `phone_system_action` until the job is DONE.")
+            appendLine("- Save important facts, preferences, contacts, goals, and rules into the Single Memory Pool via `save_memory`.")
+            appendLine("- You also have your own Autonomous Visual Browser (`browser_*`), Scheduler (`schedule_task`), Image Creator (`create_image`), File Workspace (`create_file`), and Connected Apps ($activeConnectors).")
+            appendLine("- Autonomy Mode: ${profile.inAppApprovalMode.label}")
             appendLine("- Browser State: ${browserState.currentUrl} (${if (browserState.desktopMode) "DESKTOP" else "MOBILE"} mode)")
             appendLine()
             appendLine(emotionBlock)
@@ -940,48 +1037,140 @@ class AgentOrchestrator(
                 "Run a short JavaScript expression on the current page in Aether's browser.",
                 listOf(ToolParameter("script", "string", "JavaScript code returning a string", required = true))
             ),
-            // Phone Control (Always Approval-Gated!)
-            ToolSpec("phone_inspect_screen", "Inspect the phone's current active screen UI elements & coordinates (Requires explicit phone-control approval).", emptyList()),
+            // Direct Hardware & Instant Phone Control Tools (Works immediately without even needing Accessibility!)
+            ToolSpec("phone_get_device_status", "Get real live phone telemetry: battery %, charging state, network, RAM usage, volume, flashlight, and active app.", emptyList()),
+            ToolSpec(
+                "phone_toggle_flashlight",
+                "Turn the phone's physical LED flashlight ON or OFF immediately.",
+                listOf(ToolParameter("on", "boolean", "True to turn flashlight ON, false to turn OFF"))
+            ),
+            ToolSpec(
+                "phone_set_volume",
+                "Set the phone's physical volume level (0 to 100%) for media, ring, alarm, or notification.",
+                listOf(
+                    ToolParameter("stream", "string", "media, ring, alarm, or notification"),
+                    ToolParameter("percent", "integer", "Target volume percentage 0 to 100", required = true)
+                )
+            ),
+            ToolSpec(
+                "phone_media_control",
+                "Control currently playing music/video on the phone (play, pause, toggle, next, previous).",
+                listOf(ToolParameter("action", "string", "play, pause, toggle, next, previous, or stop", required = true))
+            ),
+            ToolSpec(
+                "phone_set_alarm",
+                "Create a real Android alarm in the Clock app.",
+                listOf(
+                    ToolParameter("hour", "integer", "24-hour clock hour (0-23)", required = true),
+                    ToolParameter("minute", "integer", "Minute (0-59)", required = true),
+                    ToolParameter("label", "string", "Optional alarm label")
+                )
+            ),
+            ToolSpec(
+                "phone_set_timer",
+                "Start a real countdown timer on the phone.",
+                listOf(
+                    ToolParameter("seconds", "integer", "Duration in seconds", required = true),
+                    ToolParameter("label", "string", "Optional timer label")
+                )
+            ),
+            ToolSpec(
+                "phone_call",
+                "Call or dial a phone number or contact name on the user's phone.",
+                listOf(ToolParameter("target", "string", "Phone number or contact name", required = true))
+            ),
+            ToolSpec(
+                "phone_send_sms",
+                "Prepare and open an SMS text message to a recipient.",
+                listOf(
+                    ToolParameter("recipient", "string", "Phone number or contact name", required = true),
+                    ToolParameter("message", "string", "Text message body", required = true)
+                )
+            ),
+            ToolSpec(
+                "phone_whatsapp_message",
+                "Open WhatsApp directly with a prefilled message to a contact or phone number.",
+                listOf(
+                    ToolParameter("recipient", "string", "Phone number with country code or contact name", required = true),
+                    ToolParameter("message", "string", "Message text", required = true)
+                )
+            ),
+            ToolSpec(
+                "phone_maps_navigate",
+                "Start turn-by-turn Google Maps navigation to a destination.",
+                listOf(ToolParameter("destination", "string", "Place or address to navigate to", required = true))
+            ),
+            ToolSpec(
+                "phone_youtube_search",
+                "Open the YouTube app directly searching for a video or topic.",
+                listOf(ToolParameter("query", "string", "Video search query", required = true))
+            ),
+            ToolSpec(
+                "phone_open_settings",
+                "Open a specific Android Settings panel (wifi, bluetooth, display, sound, battery, accessibility, overlay, app_info).",
+                listOf(ToolParameter("panel", "string", "Settings panel name", required = true))
+            ),
+            ToolSpec(
+                "phone_set_clipboard",
+                "Copy text directly to the Android clipboard.",
+                listOf(ToolParameter("text", "string", "Text to copy", required = true))
+            ),
+            ToolSpec("phone_get_clipboard", "Read current text stored in the Android clipboard.", emptyList()),
+            // Full Visual Screen & UI Control (Accessibility Engine)
+            ToolSpec("phone_see_screen", "Capture a real live screenshot AND numbered interactive UI element list (#0, #1...) of the user's phone screen so you can see and tap anything.", emptyList()),
             ToolSpec(
                 "phone_open_app",
-                "Open an installed app on the user's phone by app name or package name (Requires explicit phone-control approval).",
-                listOf(ToolParameter("app_name", "string", "App name like WhatsApp, YouTube, Settings, or package name", required = true))
+                "Open any installed app on the phone by name or package and automatically inspect its screen.",
+                listOf(ToolParameter("app_name", "string", "App name like WhatsApp, YouTube, Instagram, Spotify, Settings", required = true))
+            ),
+            ToolSpec(
+                "phone_tap_element",
+                "Tap a numbered UI element (#id from phone_see_screen) cleanly and return the updated screen.",
+                listOf(ToolParameter("element_id", "integer", "Element #id from phone_see_screen", required = true))
+            ),
+            ToolSpec(
+                "phone_click_text",
+                "Tap a visible button, icon description, or text label on the phone screen and return the updated screen.",
+                listOf(ToolParameter("text", "string", "Visible text or label to tap", required = true))
             ),
             ToolSpec(
                 "phone_tap",
-                "Tap exact (x, y) coordinates on the phone screen (Requires explicit phone-control approval).",
+                "Tap exact (x, y) screen pixel coordinates on the phone.",
                 listOf(
                     ToolParameter("x", "number", "X pixel coordinate", required = true),
                     ToolParameter("y", "number", "Y pixel coordinate", required = true)
                 )
             ),
             ToolSpec(
-                "phone_click_text",
-                "Tap a visible button or text label on the phone screen (Requires explicit phone-control approval).",
-                listOf(ToolParameter("text", "string", "Visible text or content description to tap", required = true))
+                "phone_scroll",
+                "Scroll the phone screen up, down, left, or right cleanly and return the updated screen.",
+                listOf(ToolParameter("direction", "string", "down, up, left, or right", required = true))
             ),
             ToolSpec(
                 "phone_swipe",
-                "Swipe across the phone screen (Requires explicit phone-control approval).",
+                "Swipe across custom coordinates on the phone screen.",
                 listOf(
                     ToolParameter("x1", "number", "Start X", required = true),
                     ToolParameter("y1", "number", "Start Y", required = true),
                     ToolParameter("x2", "number", "End X", required = true),
                     ToolParameter("y2", "number", "End Y", required = true),
-                    ToolParameter("duration_ms", "integer", "Swipe duration ms")
+                    ToolParameter("duration_ms", "integer", "Duration in ms")
                 )
             ),
             ToolSpec(
                 "phone_type_text",
-                "Type text into the focused input field on the phone screen (Requires explicit phone-control approval).",
-                listOf(ToolParameter("text", "string", "Text to type", required = true))
+                "Type text into the focused/editable box on the phone screen (with automatic clipboard-paste fallback for WhatsApp/Chrome).",
+                listOf(
+                    ToolParameter("text", "string", "Text to type", required = true),
+                    ToolParameter("submit", "boolean", "Press Enter / Search after typing")
+                )
             ),
             ToolSpec(
                 "phone_system_action",
-                "Perform a phone navigation action: BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS, SCREENSHOT (Requires explicit phone-control approval).",
-                listOf(ToolParameter("action", "string", "BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS, or SCREENSHOT", required = true))
+                "Perform Android navigation: BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS, LOCK_SCREEN, or SCREENSHOT.",
+                listOf(ToolParameter("action", "string", "BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS, LOCK_SCREEN, or SCREENSHOT", required = true))
             ),
-            ToolSpec("phone_read_notifications", "Read recent incoming phone notifications (Requires explicit phone-control approval).", emptyList()),
+            ToolSpec("phone_read_notifications", "Read recent incoming phone notifications.", emptyList()),
             // Connected Apps
             ToolSpec(
                 "web_search",
@@ -1122,5 +1311,32 @@ class AgentOrchestrator(
                 )
             )
         )
+
+        fun buildLiveVoiceToolSpecs(): List<ToolSpec> {
+            val priorityNames = listOf(
+                "phone_toggle_flashlight",
+                "phone_set_volume",
+                "phone_media_control",
+                "phone_set_alarm",
+                "phone_set_timer",
+                "phone_open_app",
+                "phone_youtube_search",
+                "phone_maps_navigate",
+                "phone_call",
+                "phone_whatsapp_message",
+                "phone_get_device_status",
+                "phone_see_screen",
+                "phone_click_text",
+                "phone_type_text",
+                "phone_scroll",
+                "phone_system_action",
+                "web_search",
+                "get_weather",
+                "save_memory",
+                "schedule_task"
+            )
+            val map = buildToolSpecs().associateBy { it.name }
+            return priorityNames.mapNotNull { map[it] }
+        }
     }
 }

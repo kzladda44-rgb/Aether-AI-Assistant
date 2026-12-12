@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.Webhook
 import androidx.compose.material.icons.rounded.WbSunny
@@ -151,7 +151,7 @@ private fun connectorVisual(id: String): Pair<ImageVector, Color> = when (id) {
     "notion" -> Icons.Rounded.Description to Color(0xFFD4D4D8)
     "slack" -> Icons.Rounded.Forum to Color(0xFFE879F9)
     "discord" -> Icons.Rounded.Forum to Color(0xFF818CF8)
-    "telegram" -> Icons.Rounded.Send to Color(0xFF38BDF8)
+    "telegram" -> Icons.AutoMirrored.Rounded.Send to Color(0xFF38BDF8)
     "web_search" -> Icons.Rounded.Public to Color(0xFFA78BFA)
     "weather" -> Icons.Rounded.WbSunny to Color(0xFFFBBF24)
     "custom_mcp" -> Icons.Rounded.Hub to Color(0xFF2DD4BF)

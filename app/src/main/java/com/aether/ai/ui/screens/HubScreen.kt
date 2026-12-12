@@ -60,14 +60,14 @@ fun HubScreen(viewModel: AetherViewModel, initialSegment: Int = 0) {
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (selected) CosmicColors.SurfaceElevated else Color.Transparent)
+                        .background(if (selected) CosmicColors.ArcCyan else Color.Transparent)
                         .clickable { segment = idx }
                         .padding(vertical = 9.dp)
                 ) {
                     Text(
                         text = title,
-                        color = if (selected) CosmicColors.TextPrimary else CosmicColors.TextMuted,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) CosmicColors.Obsidian else CosmicColors.TextMuted,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 13.5.sp
                     )
                 }

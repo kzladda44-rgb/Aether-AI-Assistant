@@ -27,8 +27,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Adjust
 import androidx.compose.material.icons.rounded.AutoAwesomeMosaic
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -92,10 +93,10 @@ class MainActivity : ComponentActivity() {
 
                 val tabs = remember {
                     listOf(
-                        DockTab("Chat", Icons.Rounded.ChatBubbleOutline),
-                        DockTab("Browser", Icons.Rounded.Language),
-                        DockTab("Hub", Icons.Rounded.AutoAwesomeMosaic),
-                        DockTab("Studio", Icons.Rounded.Tune)
+                        DockTab("J.A.R.V.I.S.", Icons.Rounded.Adjust),
+                        DockTab("BROWSER", Icons.Rounded.Language),
+                        DockTab("SYSTEMS", Icons.Rounded.AutoAwesomeMosaic),
+                        DockTab("CORE", Icons.Rounded.Tune)
                     )
                 }
 
@@ -110,7 +111,7 @@ class MainActivity : ComponentActivity() {
                                     .background(CosmicColors.Obsidian)
                                     .navigationBarsPadding()
                             ) {
-                                HorizontalDivider(color = CosmicColors.GlassBorder, thickness = 0.5.dp)
+                                HorizontalDivider(color = CosmicColors.GlassBorder, thickness = 0.75.dp)
                                 Row(
                                     horizontalArrangement = Arrangement.SpaceAround,
                                     verticalAlignment = Alignment.CenterVertically,
@@ -131,15 +132,17 @@ class MainActivity : ComponentActivity() {
                                             Icon(
                                                 imageVector = tab.icon,
                                                 contentDescription = tab.label,
-                                                tint = if (selected) CosmicColors.Pearl else CosmicColors.TextMuted,
+                                                tint = if (selected) CosmicColors.ArcCyan else CosmicColors.TextMuted,
                                                 modifier = Modifier.size(22.dp)
                                             )
                                             Spacer(Modifier.height(3.dp))
                                             Text(
                                                 text = tab.label,
-                                                color = if (selected) CosmicColors.Pearl else CosmicColors.TextMuted,
-                                                fontSize = 11.sp,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                                color = if (selected) CosmicColors.ArcCyan else CosmicColors.TextMuted,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 10.sp,
+                                                letterSpacing = 0.7.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                             )
                                         }
                                     }
@@ -166,6 +169,11 @@ class MainActivity : ComponentActivity() {
                                     viewModel = viewModel,
                                     onRequestMicPermission = {
                                         permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                                    },
+                                    onRequestPhonePermissions = {
+                                        permissionLauncher.launch(
+                                            arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_CONTACTS)
+                                        )
                                     }
                                 )
                             }
@@ -197,8 +205,8 @@ class MainActivity : ComponentActivity() {
 
         when (intent.getStringExtra("open_tab")) {
             "browser" -> viewModel.selectTab(1)
-            "memory", "tasks", "hub" -> viewModel.selectTab(2)
-            "studio", "settings" -> viewModel.selectTab(3)
+            "memory", "tasks", "hub", "systems" -> viewModel.selectTab(2)
+            "studio", "settings", "core" -> viewModel.selectTab(3)
         }
         intent.getStringExtra("open_thread_id")?.let { tid ->
             viewModel.selectTab(0)

@@ -1,21 +1,22 @@
 package com.aether.ai.core.security
 
 /**
- * Permission mode configured by the user for IN-APP assistant actions ONLY.
- * Phone Control actions are NEVER downgraded and ALWAYS require explicit approval.
+ * Autonomy & Permission Mode for J.A.R.V.I.S.
+ * Default is NO_APPROVAL ("My Word Is Command"): once you speak or type a command,
+ * J.A.R.V.I.S. executes both in-app tasks AND phone control immediately with zero blocking prompts.
  */
 enum class InAppApprovalMode(val label: String, val description: String) {
     NO_APPROVAL(
-        label = "No Approval",
-        description = "Autonomous for all in-app work (browser, apps, files, schedules). Phone control STILL always requires approval."
+        label = "Full Autonomy (My Word = Approval)",
+        description = "Executes all commands immediately — including phone control, browser, apps, and schedules — with zero popups."
     ),
     FEW_APPROVAL(
-        label = "Few Approval",
-        description = "Auto-runs safe reads, memory, files, images & browsing; asks before sending emails/messages or changing external apps. Phone control ALWAYS asks."
+        label = "Balanced (Few Approvals)",
+        description = "Auto-runs reads, memory, hardware controls & navigation; asks before sending external emails/messages or posting publicly."
     ),
     ALWAYS_REQUIRE_APPROVAL(
-        label = "Always Require Approval",
-        description = "Asks for your confirmation before every single tool, integration, browser, and phone-control action."
+        label = "Always Ask Approval",
+        description = "Prompts for confirmation before every single tool, browser, or phone-control action."
     )
 }
 
@@ -41,27 +42,16 @@ data class PolicyEvaluation(
     val reason: String
 )
 
-/**
- * Hard-enforced safety policy engine.
- * Invariant: ActionDomain.PHONE_CONTROL ALWAYS returns ApprovalDecision.REQUIRE_APPROVAL
- * regardless of InAppApprovalMode.
- */
 object ApprovalPolicyEngine {
 
     fun evaluate(mode: InAppApprovalMode, domain: ActionDomain): PolicyEvaluation {
-        if (domain == ActionDomain.PHONE_CONTROL) {
-            return PolicyEvaluation(
-                decision = ApprovalDecision.REQUIRE_APPROVAL,
-                isPhoneControl = true,
-                reason = "Phone control always requires explicit user approval regardless of in-app permission mode."
-            )
-        }
+        val isPhone = domain == ActionDomain.PHONE_CONTROL
 
         return when (mode) {
             InAppApprovalMode.NO_APPROVAL -> PolicyEvaluation(
                 decision = ApprovalDecision.AUTO_APPROVE,
-                isPhoneControl = false,
-                reason = "Auto-approved under In-App No Approval mode."
+                isPhoneControl = isPhone,
+                reason = "Executed immediately under Full Autonomy (your spoken/typed command is approval)."
             )
 
             InAppApprovalMode.FEW_APPROVAL -> when (domain) {
@@ -69,30 +59,25 @@ object ApprovalPolicyEngine {
                 ActionDomain.IN_APP_MEMORY,
                 ActionDomain.IN_APP_FILE_OR_IMAGE,
                 ActionDomain.IN_APP_BROWSER_READ,
-                ActionDomain.IN_APP_SCHEDULE -> PolicyEvaluation(
+                ActionDomain.IN_APP_SCHEDULE,
+                ActionDomain.PHONE_CONTROL -> PolicyEvaluation(
                     decision = ApprovalDecision.AUTO_APPROVE,
-                    isPhoneControl = false,
-                    reason = "Safe in-app action auto-approved under Few Approval mode."
+                    isPhoneControl = isPhone,
+                    reason = "Auto-approved under Balanced mode."
                 )
 
                 ActionDomain.IN_APP_BROWSER_INTERACT,
                 ActionDomain.IN_APP_EXTERNAL_WRITE -> PolicyEvaluation(
                     decision = ApprovalDecision.REQUIRE_APPROVAL,
                     isPhoneControl = false,
-                    reason = "External write or interactive web action requires approval under Few Approval mode."
-                )
-
-                ActionDomain.PHONE_CONTROL -> PolicyEvaluation(
-                    decision = ApprovalDecision.REQUIRE_APPROVAL,
-                    isPhoneControl = true,
-                    reason = "Phone control always requires explicit approval."
+                    reason = "External write or web form submission requires confirmation under Balanced mode."
                 )
             }
 
             InAppApprovalMode.ALWAYS_REQUIRE_APPROVAL -> PolicyEvaluation(
                 decision = ApprovalDecision.REQUIRE_APPROVAL,
-                isPhoneControl = false,
-                reason = "Approval required under Always Require Approval mode."
+                isPhoneControl = isPhone,
+                reason = "Approval required under Always Ask Approval mode."
             )
         }
     }

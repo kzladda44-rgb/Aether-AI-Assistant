@@ -172,7 +172,7 @@ fun ModelAndThinkingSheet(
             if (models.isEmpty()) {
                 Text(
                     text = discovered?.errorMessage
-                        ?: "No models cached yet — tap the refresh icon above (or save your API key in Studio → AI Brain) to fetch all available models.",
+                        ?: "No models cached yet — tap the refresh icon above (or save your API key in CORE → AI Brain) to fetch all available models.",
                     color = CosmicColors.TextSecondary,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(vertical = 10.dp)
@@ -190,7 +190,7 @@ fun ModelAndThinkingSheet(
                                 .fillMaxWidth()
                                 .refinedCard(
                                     cornerRadius = 14.dp,
-                                    borderColor = if (selected) CosmicColors.Pearl.copy(alpha = 0.6f) else CosmicColors.GlassBorder
+                                    borderColor = if (selected) CosmicColors.ArcCyan else CosmicColors.GlassBorder
                                 )
                                 .clickable {
                                     viewModel.selectChatModel(m.id)
@@ -228,7 +228,7 @@ fun ModelAndThinkingSheet(
                             if (selected) {
                                 Box(
                                     contentAlignment = Alignment.Center,
-                                    modifier = Modifier.size(22.dp).clip(CircleShape).background(CosmicColors.Pearl)
+                                    modifier = Modifier.size(22.dp).clip(CircleShape).background(CosmicColors.ArcCyan)
                                 ) {
                                     Icon(Icons.Rounded.Check, contentDescription = null, tint = CosmicColors.Obsidian, modifier = Modifier.size(14.dp))
                                 }

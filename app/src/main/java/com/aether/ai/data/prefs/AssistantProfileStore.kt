@@ -24,16 +24,16 @@ enum class ImageProvider(val displayName: String, val defaultModel: String) {
 }
 
 enum class AvatarPreset(val displayName: String, val primaryHex: Long, val secondaryHex: Long) {
-    COSMIC_ORB("Obsidian Iris", 0xFF8E7CFF, 0xFF6BCBFF),
-    AURORA_SPIRIT("Emerald Pulse", 0xFF34D399, 0xFF60A5FA),
-    ROSE_NOVA("Starlight Rose", 0xFFF472B6, 0xFFA78BFA),
-    SOLAR_GOLD("Jarvis Gold", 0xFFFBBF24, 0xFFFB7185)
+    COSMIC_ORB("Stark Arc Cyan", 0xFF00E5FF, 0xFF0284C7),
+    SOLAR_GOLD("Mark LXXXV Gold", 0xFFF59E0B, 0xFFEF4444),
+    AURORA_SPIRIT("Tactical Emerald", 0xFF10B981, 0xFF06B6D4),
+    ROSE_NOVA("Nebula Violet", 0xFF8B5CF6, 0xFFEC4899)
 }
 
 enum class PersonalityStyle(val displayName: String, val guidance: String) {
     JARVIS_PRIME(
-        "Jarvis Prime",
-        "Brilliant, ultra-capable, composed, proactive AI partner inspired by J.A.R.V.I.S. Anticipates needs, thinks clearly, executes autonomously with poise, warmth, subtle dry wit, and complete respect."
+        "J.A.R.V.I.S. Prime",
+        "You are J.A.R.V.I.S. — brilliant, composed, hyper-capable, loyal, witty yet deeply respectful personal AI system inspired by Tony Stark's J.A.R.V.I.S. Execute every command decisively without hesitation, report results crisply like an advanced tactical AI, and proactively care for the user."
     ),
     MUSE_COMPANION(
         "Muse Warm Companion",
@@ -54,23 +54,23 @@ enum class PersonalityStyle(val displayName: String, val guidance: String) {
 }
 
 enum class NeuralVoice(val voiceName: String, val tagline: String) {
-    CHARON("Charon", "Deep, calm & composed (Jarvis vibe)"),
-    FENRIR("Fenrir", "Warm, confident & articulate"),
-    PUCK("Puck", "Upbeat, quick-witted & lively"),
-    KORE("Kore", "Crisp, clear & expressive"),
+    CHARON("Charon", "Composed, refined British-like J.A.R.V.I.S. tone"),
+    FENRIR("Fenrir", "Deep, confident & authoritative"),
+    ORUS("Orus", "Sharp, crisp & tactical"),
+    PUCK("Puck", "Quick-witted, upbeat & lively"),
+    KORE("Kore", "Clear, bright & expressive"),
     AOEDE("Aoede", "Warm, gentle & empathetic"),
-    ZEPHYR("Zephyr", "Bright, natural & conversational"),
-    ORUS("Orus", "Firm, resonant & executive"),
-    LEDA("Leda", "Youthful, friendly & smooth")
+    ZEPHYR("Zephyr", "Natural, smooth & conversational"),
+    LEDA("Leda", "Friendly, calm & articulate")
 }
 
 data class AssistantProfile(
-    val assistantName: String = "Aether",
-    val userName: String = "Friend",
+    val assistantName: String = "Jarvis",
+    val userName: String = "Sir",
     val avatarUri: String = "",
     val avatarPreset: AvatarPreset = AvatarPreset.COSMIC_ORB,
     val personalityStyle: PersonalityStyle = PersonalityStyle.JARVIS_PRIME,
-    val customInstructions: String = "Always be deeply respectful, emotionally genuine, super smart, proactive, and faithfully follow every single instruction I give you.",
+    val customInstructions: String = "Always act as my personal J.A.R.V.I.S. — smart, loyal, deeply respectful, emotionally alive, and immediately execute every command I give you.",
     val activeProvider: AiProvider = AiProvider.GEMINI,
     val chatModel: String = AiProvider.GEMINI.defaultChatModel,
     val visionModel: String = AiProvider.GEMINI.defaultVisionModel,
@@ -82,14 +82,14 @@ data class AssistantProfile(
     val imageProvider: ImageProvider = ImageProvider.GEMINI,
     val imageModel: String = ImageProvider.GEMINI.defaultModel,
     val thinkingModeEnabled: Boolean = true,
-    val inAppApprovalMode: InAppApprovalMode = InAppApprovalMode.FEW_APPROVAL,
+    val inAppApprovalMode: InAppApprovalMode = InAppApprovalMode.NO_APPROVAL,
     val voiceReplyEnabled: Boolean = true,
     val useNeuralTts: Boolean = true,
     val ttsPitch: Float = 1.0f,
     val ttsSpeechRate: Float = 1.0f,
     val wakeWordEnabled: Boolean = false,
     val wakeOnAnyWord: Boolean = true,
-    val customWakeWords: String = "hey aether, aether, jarvis, wake up",
+    val customWakeWords: String = "jarvis, hey jarvis, wake up",
     val gestureShakeEnabled: Boolean = true,
     val gestureProximityWaveEnabled: Boolean = true,
     val gestureFlipEnabled: Boolean = false,
@@ -121,15 +121,15 @@ class AssistantProfileStore(context: Context) {
             PersonalityStyle.valueOf(prefs.getString("personalityStyle", PersonalityStyle.JARVIS_PRIME.name)!!)
         }.getOrDefault(PersonalityStyle.JARVIS_PRIME)
 
+        // Default to NO_APPROVAL (Full Autonomy: user's word = approval!)
         val approval = runCatching {
-            InAppApprovalMode.valueOf(prefs.getString("inAppApprovalMode", InAppApprovalMode.FEW_APPROVAL.name)!!)
-        }.getOrDefault(InAppApprovalMode.FEW_APPROVAL)
+            InAppApprovalMode.valueOf(prefs.getString("inAppApprovalMode", InAppApprovalMode.NO_APPROVAL.name)!!)
+        }.getOrDefault(InAppApprovalMode.NO_APPROVAL)
 
         val thinking = runCatching {
             ThinkingLevel.valueOf(prefs.getString("thinkingLevel", ThinkingLevel.MEDIUM.name)!!)
         }.getOrDefault(ThinkingLevel.MEDIUM)
 
-        // Auto-upgrade legacy deprecated gemini-2.5-flash default if previously stored
         val storedChat = prefs.getString("chatModel", provider.defaultChatModel).orEmpty()
         val resolvedChat = if (provider == AiProvider.GEMINI && storedChat == "gemini-2.5-flash") {
             "gemini-3.8-flash"
@@ -143,15 +143,18 @@ class AssistantProfileStore(context: Context) {
             storedVision.ifBlank { provider.defaultVisionModel }
         }
 
+        val storedName = prefs.getString("assistantName", "Jarvis").orEmpty()
+        val resolvedName = if (storedName.isBlank() || storedName == "Aether") "Jarvis" else storedName
+
         return AssistantProfile(
-            assistantName = prefs.getString("assistantName", "Aether").orEmpty().ifBlank { "Aether" },
-            userName = prefs.getString("userName", "Friend").orEmpty().ifBlank { "Friend" },
+            assistantName = resolvedName,
+            userName = prefs.getString("userName", "Sir").orEmpty().ifBlank { "Sir" },
             avatarUri = prefs.getString("avatarUri", "").orEmpty(),
             avatarPreset = preset,
             personalityStyle = style,
             customInstructions = prefs.getString(
                 "customInstructions",
-                "Always be deeply respectful, emotionally genuine, super smart, proactive, and faithfully follow every single instruction I give you."
+                "Always act as my personal J.A.R.V.I.S. — smart, loyal, deeply respectful, emotionally alive, and immediately execute every command I give you."
             ).orEmpty(),
             activeProvider = provider,
             chatModel = resolvedChat,
@@ -171,7 +174,7 @@ class AssistantProfileStore(context: Context) {
             ttsSpeechRate = prefs.getFloat("ttsSpeechRate", 1.0f),
             wakeWordEnabled = prefs.getBoolean("wakeWordEnabled", false),
             wakeOnAnyWord = prefs.getBoolean("wakeOnAnyWord", true),
-            customWakeWords = prefs.getString("customWakeWords", "hey aether, aether, jarvis, wake up").orEmpty(),
+            customWakeWords = prefs.getString("customWakeWords", "jarvis, hey jarvis, wake up").orEmpty(),
             gestureShakeEnabled = prefs.getBoolean("gestureShakeEnabled", true),
             gestureProximityWaveEnabled = prefs.getBoolean("gestureProximityWaveEnabled", true),
             gestureFlipEnabled = prefs.getBoolean("gestureFlipEnabled", false),

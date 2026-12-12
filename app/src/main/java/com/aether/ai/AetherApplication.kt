@@ -41,6 +41,8 @@ class AppContainer(app: Application) {
     val extendedConnectors: ExtendedConnectors = ExtendedConnectors(vault, db.connectorDao())
     val voiceEngine: VoiceEngine = VoiceEngine(app, vault)
     val liveSessionManager: GeminiLiveSessionManager = GeminiLiveSessionManager(app)
+    val hardwareController: com.aether.ai.phonecontrol.DeviceHardwareController =
+        com.aether.ai.phonecontrol.DeviceHardwareController(app)
 
     val orchestrator: AgentOrchestrator = AgentOrchestrator(
         context = app,
@@ -55,7 +57,8 @@ class AppContainer(app: Application) {
         scheduler = scheduler,
         googleConnector = googleConnector,
         githubConnector = githubConnector,
-        extendedConnectors = extendedConnectors
+        extendedConnectors = extendedConnectors,
+        hardwareController = hardwareController
     )
 }
 

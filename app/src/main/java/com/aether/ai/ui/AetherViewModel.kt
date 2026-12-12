@@ -89,6 +89,9 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
     private val _isFetchingModels = MutableStateFlow(false)
     val isFetchingModels: StateFlow<Boolean> = _isFetchingModels.asStateFlow()
 
+    private val _telemetry = MutableStateFlow(container.hardwareController.getLiveTelemetry())
+    val telemetry: StateFlow<com.aether.ai.phonecontrol.DeviceTelemetry> = _telemetry.asStateFlow()
+
     val threads: StateFlow<List<ChatThreadEntity>> = container.db.chatDao()
         .observeThreads()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -116,7 +119,6 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
     private var activeGenerationJob: Job? = null
 
     init {
-        // Auto-discover available models silently on startup if API key is already saved
         viewModelScope.launch {
             val p = profile.value
             val key = container.llmClient.getApiKey(p.activeProvider)
@@ -124,6 +126,29 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
                 fetchModelsInternal(p.activeProvider, key, p.customBaseUrl, silent = true)
             }
         }
+        // Refresh real live Android device telemetry for the J.A.R.V.I.S. HUD
+        viewModelScope.launch {
+            while (true) {
+                _telemetry.value = container.hardwareController.getLiveTelemetry()
+                kotlinx.coroutines.delay(5_000L)
+            }
+        }
+    }
+
+    fun quickToggleFlashlight() {
+        val msg = container.hardwareController.toggleFlashlight()
+        _telemetry.value = container.hardwareController.getLiveTelemetry()
+        showToast(msg)
+    }
+
+    fun quickToggleMedia() {
+        val msg = container.hardwareController.controlMedia("toggle")
+        _telemetry.value = container.hardwareController.getLiveTelemetry()
+        showToast(msg)
+    }
+
+    fun refreshTelemetry() {
+        _telemetry.value = container.hardwareController.getLiveTelemetry()
     }
 
     fun selectTab(index: Int) {
@@ -136,7 +161,7 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun createTopicChat(title: String) {
-        val clean = title.trim().ifBlank { "New Chat" }
+        val clean = title.trim().ifBlank { "New Thread" }
         viewModelScope.launch {
             val thread = ChatThreadEntity(title = clean, isMainChat = false)
             container.db.chatDao().upsertThread(thread)
@@ -198,6 +223,7 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
                 uploadedImages = images,
                 extractedFileTexts = texts
             )
+            _telemetry.value = container.hardwareController.getLiveTelemetry()
             if (speakReply) {
                 container.voiceEngine.speak(reply.content, profile.value, emotionState.value)
             }
@@ -213,18 +239,19 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun stopCurrentGeneration() {
+        container.orchestrator.requestEmergencyStop()
         activeGenerationJob?.cancel()
         ApprovalQueueManager.denyAll()
         container.voiceEngine.stopSpeaking()
         showToast("Stopped")
     }
 
-    // ---------- JARVIS FULL-DUPLEX LIVE VOICE ----------
+    // ---------- J.A.R.V.I.S. FULL-DUPLEX LIVE VOICE ----------
 
     fun startJarvisLiveCall() {
         val geminiKey = container.vault.getSecret(SecureVault.KEY_GEMINI_API)
         if (geminiKey.isBlank()) {
-            showToast("Add your Gemini API key in Studio → AI Brain for real-time Live Voice!")
+            showToast("Add your Gemini API key in Core → AI Brain for J.A.R.V.I.S. Live Voice!")
             _selectedTab.value = 3
             return
         }
@@ -240,9 +267,11 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
                 profile = profile.value,
                 discoveredLiveModels = discoveredLive,
                 systemInstruction = sysPrompt,
-                tools = AgentOrchestrator.buildToolSpecs(),
+                tools = AgentOrchestrator.buildLiveVoiceToolSpecs(),
                 executeTool = { toolCall ->
-                    container.orchestrator.executeLiveVoiceTool(threadId, toolCall)
+                    val out = container.orchestrator.executeLiveVoiceTool(threadId, toolCall)
+                    _telemetry.value = container.hardwareController.getLiveTelemetry()
+                    out
                 },
                 onTurnSaved = { userTxt, aiTxt ->
                     container.orchestrator.recordLiveVoiceTurn(threadId, userTxt, aiTxt)
@@ -519,11 +548,11 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
 
     fun generateAiAvatar(prompt: String) {
         viewModelScope.launch {
-            showToast("Generating AI avatar...")
+            showToast("Generating J.A.R.V.I.S. AI avatar...")
             runCatching {
                 container.imageGenerator.generateImage(
                     profile.value,
-                    prompt.ifBlank { "Minimal dark obsidian luminous sphere AI companion portrait, refined futuristic glass aesthetic, soft iris glow" },
+                    prompt.ifBlank { "Futuristic Iron Man J.A.R.V.I.S. holographic cyan arc reactor AI core emblem on deep midnight space background, sleek aerospace Stark Industries HUD aesthetic" },
                     "1:1"
                 )
             }.onSuccess { res ->
@@ -537,7 +566,7 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
 
     fun saveImageToGallery(localPath: String) {
         val ok = container.imageGenerator.saveToGallery(localPath)
-        showToast(if (ok) "Saved to Pictures/AetherAI" else "Save failed")
+        showToast(if (ok) "Saved to Gallery" else "Save failed")
     }
 
     // ---------- CONNECTORS & OAUTH ----------
@@ -643,16 +672,16 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
         if (enable) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
             else context.startService(intent)
-            showToast("Floating Orb enabled")
+            showToast("Floating Stark Arc HUD enabled")
         } else {
             context.stopService(intent)
-            showToast("Floating Orb disabled")
+            showToast("Floating Stark Arc HUD disabled")
         }
     }
 
     fun updateApprovalMode(mode: InAppApprovalMode) {
         updateProfile { it.copy(inAppApprovalMode = mode) }
-        showToast("In-App: ${mode.label} (Phone Control locked)")
+        showToast("Autonomy: ${mode.label}")
     }
 
     fun updateAvatarPreset(preset: AvatarPreset) {
